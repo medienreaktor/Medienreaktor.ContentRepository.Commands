@@ -75,7 +75,7 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
           <crm:site name="site" contentRepository="default" dimension="language=de">
             <crm:page path="/">
               <Acme.Site:Document.Page.Homepage title="Acme">
-                <Acme.Site:Content.Hero image="hero" headingLevel="h1">
+                <Acme.Site:Content.Hero image="hero" headingLevel="h1" consents='["marketing"]'>
                   <title>Example <span class="highlight">headline.</span></title>
                   <showDash>true</showDash>
                 </Acme.Site:Content.Hero>
@@ -396,3 +396,11 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
         ];
     }
 }
+                    // A multiple select box: its value is a JSON array, not one of the options.
+                    'consents' => [
+                        'type' => 'array',
+                        'ui' => ['inspector' => ['editorOptions' => [
+                            'multiple' => true,
+                            'values' => ['marketing' => ['label' => 'Marketing']],
+                        ]]],
+                    ],

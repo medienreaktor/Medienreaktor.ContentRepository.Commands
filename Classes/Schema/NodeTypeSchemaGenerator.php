@@ -447,7 +447,8 @@ final class NodeTypeSchemaGenerator
     {
         $configured = $nodeType->getConfiguration(sprintf('properties.%s.ui.inspector.editorOptions.values', $propertyName));
 
-        if (!is_array($configured) || $configured === []) {
+        // A multiple select box stores an array, written as JSON, which no single value matches.
+        if (!is_array($configured) || $configured === [] || $nodeType->getPropertyType($propertyName) === 'array') {
             return null;
         }
 
