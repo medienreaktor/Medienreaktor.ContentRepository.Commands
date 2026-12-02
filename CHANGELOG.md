@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
 ### Added
 
 - `domain` on `<crm:site>`: the site is found by its domain, then by its name (and given the domain),
@@ -178,7 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cr:createnodeaggregate` and `cr:setnodeproperties`, dispatching Content Repository commands from
   the CLI.
 
-[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.8.0...HEAD
+[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.9.0...HEAD
+[0.9.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.8.0...0.9.0
 [0.8.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.1...0.8.0
 [0.7.1]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.6.1...0.7.0
