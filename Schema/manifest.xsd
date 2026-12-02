@@ -63,7 +63,11 @@
             </xs:attribute>
             <xs:attribute name="nodes">
                 <xs:annotation>
-                    <xs:documentation>Node aggregate ids of the targets, separated by whitespace, in order.</xs:documentation>
+                    <xs:documentation>
+                        The targets, separated by whitespace, in order: node aggregate ids, or URLs of
+                        documents — "/en/about" in the file's own site, "https://example.com/about" in
+                        the site with that domain — resolved the way Neos resolves a requested URL.
+                    </xs:documentation>
                 </xs:annotation>
                 <xs:simpleType>
                     <xs:list itemType="xs:string"/>
@@ -181,7 +185,7 @@
             </xs:sequence>
             <xs:attribute name="name" type="xs:string" use="required">
                 <xs:annotation>
-                    <xs:documentation>Name of the site node, as site:create made it.</xs:documentation>
+                    <xs:documentation>Name of the site node, as site:create made it or the import creates it.</xs:documentation>
                 </xs:annotation>
             </xs:attribute>
             <xs:attribute name="contentRepository" type="xs:string">
@@ -195,6 +199,31 @@
                         The dimension space point, written as name=value and comma-separated for more
                         than one. Empty for a site without dimensions.
                     </xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="domain" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>
+                        The domain the site is served under, as a host or a URL without a path
+                        ("https://blog.example.com"). The site is found by it, else by its name (and
+                        given the domain), else created. The one value to change when the file moves
+                        to another server.
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="nodeType" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Node type of the site node, for creating the site. Needs "domain".</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="package" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Package key of the site's resources, for creating the site. Needs "domain".</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="title" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Name of the site, for creating it. Defaults to the node name. Needs "domain".</xs:documentation>
                 </xs:annotation>
             </xs:attribute>
         </xs:complexType>

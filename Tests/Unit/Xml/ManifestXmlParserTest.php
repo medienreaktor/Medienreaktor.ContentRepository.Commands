@@ -9,6 +9,7 @@ use Medienreaktor\ContentRepository\Commands\Xml\PageNode;
 use Medienreaktor\ContentRepository\Commands\Xml\PagePath;
 use Medienreaktor\ContentRepository\Commands\Xml\ParsedAsset;
 use Medienreaktor\ContentRepository\Commands\Xml\ParsedExistingAsset;
+use Medienreaktor\ContentRepository\Commands\Xml\SiteDomain;
 use PHPUnit\Framework\TestCase;
 
 final class ManifestXmlParserTest extends TestCase
@@ -546,6 +547,53 @@ final class ManifestXmlParserTest extends TestCase
         $this->expectExceptionCode(1787097691);
 
         $this->parser->parse($this->manifest(content: '', assets: '<crm:asset id="hero" identifier="abc" caption="x"/>'));
+    }
+
+    public function testASiteWithADomainSaysHowToCreateIt(): void
+    {
+        $manifest = $this->parser->parse($this->wrap(
+            '<crm:site name="blog" domain="https://blog.example.com" nodeType="Acme.Site:Document.Homepage" package="Acme.Site" title="Blog">
+               <crm:page path="/"><Acme.Site:Document.Homepage/></crm:page>
+             </crm:site>'
+        ));
+
+        $site = $manifest->site;
+
+        self::assertNotNull($site);
+        self::assertEquals(new SiteDomain('blog.example.com', 'https'), $site->domain);
+        self::assertSame('Acme.Site:Document.Homepage', $site->nodeTypeName);
+        self::assertSame('Acme.Site', $site->packageKey);
+        self::assertSame('Blog', $site->title);
+    }
+
+    public function testASiteWithoutADomainCannotBeCreated(): void
+    {
+        $this->expectExceptionCode(1796500004);
+
+        $this->parser->parse($this->wrap(
+            '<crm:site name="blog" nodeType="Acme.Site:Document.Homepage"><crm:page path="/"><Acme.Site:Document.Homepage/></crm:page></crm:site>'
+        ));
+    }
+
+    public function testADomainWithAPathIsAnError(): void
+    {
+        $this->expectExceptionCode(1796500003);
+
+        $this->parser->parse($this->wrap(
+            '<crm:site name="blog" domain="https://example.com/blog"><crm:page path="/"><Acme.Site:Document.Homepage/></crm:page></crm:site>'
+        ));
+    }
+
+    public function testReferencesMayNameTheirTargetsByUrl(): void
+    {
+        $manifest = $this->parser->parse($this->manifest(
+            '<Acme.Site:Content.Teaser><crm:reference name="parent" nodes="/ /en/about https://example.com/imprint post-1"/></Acme.Site:Content.Teaser>'
+        ));
+
+        $teaser = $manifest->site?->pages[0]->document->children[0];
+
+        self::assertNotNull($teaser);
+        self::assertSame(['parent' => ['/', '/en/about', 'https://example.com/imprint', 'post-1']], $teaser->references);
     }
 
     private function manifest(string $content, string $assets = ''): string

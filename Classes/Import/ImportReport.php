@@ -19,6 +19,8 @@ final class ImportReport
     public int $documentsCreated = 0;
     public int $variantsCreated = 0;
     public int $referencesSet = 0;
+    public int $sitesCreated = 0;
+    public int $domainsAdded = 0;
 
     /**
      * Things the file asked for that were skipped rather than done.

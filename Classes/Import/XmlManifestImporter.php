@@ -43,9 +43,13 @@ use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\ContentRepositoryRegistry\ContentRepositoryRegistry;
 use Neos\Flow\Annotations as Flow;
 use Neos\Media\Domain\Model\AssetInterface;
+use Neos\Neos\Domain\Model\Site;
 
 /**
  * Makes the content tree a {@see ParsedManifest} describes exist.
+ *
+ * The site itself is found or created first ({@see SiteResolver}), and references written as URLs
+ * are resolved like requested URLs ({@see UrlResolver}).
  *
  * The file is the desired state, so the importer's job is to make the graph match it. What that
  * means differs by level, and the level says which without the file having to:
@@ -101,10 +105,15 @@ final class XmlManifestImporter
      */
     private array $pendingReferences = [];
 
+    /** The site being imported into, which a reference written as a relative URL points into. */
+    private ?Site $currentSite = null;
+
     public function __construct(
         private readonly ContentRepositoryRegistry $contentRepositoryRegistry,
         private readonly AssetImporter $assetImporter,
         private readonly PropertyStringConverter $propertyStringConverter,
+        private readonly SiteResolver $siteResolver,
+        private readonly UrlResolver $urlResolver,
     ) {
     }
 
@@ -134,6 +143,16 @@ final class XmlManifestImporter
         $site = $manifest->site;
 
         if ($site === null) {
+            return $report;
+        }
+
+        $this->currentSite = $this->siteResolver->resolve($site, $dryRun, $onMessage, $report);
+
+        if ($this->currentSite === null && $site->domain !== null) {
+            // Only a dry run gets here: the site would be created, and its pages cannot be looked
+            // up before it is.
+            $onMessage('The pages are checked once the site exists.');
+
             return $report;
         }
 
@@ -994,10 +1013,20 @@ final class XmlManifestImporter
                 $targets = [];
 
                 foreach ($parsed->references[$name] ?? [] as $target) {
+                    if (UrlResolver::isUrl($target)) {
+                        try {
+                            $targets[] = $this->urlResolver->resolve($target, $this->currentSite);
+                        } catch (\RuntimeException $exception) {
+                            throw new \RuntimeException(sprintf('Line %d: the reference "%s" of %s points at %s: %s', $parsed->line, $name, $parsed->nodeTypeName, $target, $exception->getMessage()), 1796500024, $exception);
+                        }
+
+                        continue;
+                    }
+
                     try {
                         $targetId = NodeAggregateId::fromString($target);
                     } catch (\InvalidArgumentException $exception) {
-                        throw new \RuntimeException(sprintf('Line %d: "%s" in the reference "%s" is not a node aggregate id.', $parsed->line, $target, $name), 1796400027, $exception);
+                        throw new \RuntimeException(sprintf('Line %d: "%s" in the reference "%s" is neither a node aggregate id nor a URL.', $parsed->line, $target, $name), 1796400027, $exception);
                     }
 
                     if ($graph->findNodeAggregateById($targetId) === null) {

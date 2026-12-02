@@ -7,6 +7,10 @@ namespace Medienreaktor\ContentRepository\Commands\Xml;
 /**
  * One <site> of a manifest: which site and dimension it describes, and its pages.
  *
+ * With a domain, the site is found by it, and created with it if it does not exist yet — which is
+ * what node type, package and title are for. The domain is what differs between the servers a
+ * manifest is imported on, and so the one value to change when moving it.
+ *
  * Assets are not here — they belong to the {@see ParsedManifest}, because the media library is
  * global rather than per-site.
  *
@@ -24,6 +28,10 @@ final readonly class ParsedSite
         public array $dimensionSpacePoint,
         public array $pages,
         public int $line,
+        public ?SiteDomain $domain = null,
+        public ?string $nodeTypeName = null,
+        public ?string $packageKey = null,
+        public ?string $title = null,
     ) {
     }
 }

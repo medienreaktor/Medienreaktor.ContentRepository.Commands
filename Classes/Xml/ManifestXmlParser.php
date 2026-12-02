@@ -284,6 +284,24 @@ final class ManifestXmlParser
         }
 
         $contentRepositoryId = $site->getAttribute('contentRepository');
+        $domain = null;
+
+        if ($site->getAttribute('domain') !== '') {
+            try {
+                $domain = SiteDomain::fromString($site->getAttribute('domain'));
+            } catch (\InvalidArgumentException $exception) {
+                throw new \RuntimeException(sprintf('Line %d: %s', $site->getLineNo(), $exception->getMessage()), 1796500003, $exception);
+            }
+        }
+
+        $optional = static fn (string $name): ?string => $site->getAttribute($name) === '' ? null : $site->getAttribute($name);
+
+        if ($domain === null && ($optional('nodeType') ?? $optional('package') ?? $optional('title')) !== null) {
+            throw new \RuntimeException(
+                sprintf('Line %d: "nodeType", "package" and "title" say how to create the site, which only a <site> with a "domain" does.', $site->getLineNo()),
+                1796500004
+            );
+        }
 
         return new ParsedSite(
             $siteNodeName,
@@ -291,6 +309,10 @@ final class ManifestXmlParser
             self::parseDimension($site->getAttribute('dimension')),
             $pages,
             $site->getLineNo(),
+            $domain,
+            $optional('nodeType'),
+            $optional('package'),
+            $optional('title'),
         );
     }
 
