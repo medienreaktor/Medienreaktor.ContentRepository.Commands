@@ -484,6 +484,70 @@ final class ManifestXmlParserTest extends TestCase
         self::assertSame(['number' => '01'], $cell->children[0]->properties);
     }
 
+    public function testCrmIdAndReferencesAreReadOffANode(): void
+    {
+        $manifest = $this->parser->parse($this->manifest(
+            '<Acme.Site:Document.Page crm:id="post-1" title="Post">
+               <crm:reference name="categories" nodes=" cat-1
+                 cat-2 "/>
+               <crm:reference name="related" nodes=""/>
+               <Acme.Site:Content.Text crm:id="text-1" text="Hi"/>
+             </Acme.Site:Document.Page>'
+        ));
+
+        $child = $manifest->site?->pages[0]->document->children[0];
+
+        self::assertNotNull($child);
+        self::assertSame('post-1', $child->nodeAggregateId);
+        self::assertSame(['categories' => ['cat-1', 'cat-2'], 'related' => []], $child->references);
+        self::assertSame(['title' => 'Post'], $child->properties);
+        self::assertCount(1, $child->children);
+        self::assertSame('text-1', $child->children[0]->nodeAggregateId);
+    }
+
+    public function testAReferenceSetTwiceIsAnError(): void
+    {
+        $this->expectExceptionCode(1796400002);
+
+        $this->parser->parse($this->manifest(
+            '<Acme.Site:Content.Teaser><crm:reference name="a" nodes="x"/><crm:reference name="a" nodes="y"/></Acme.Site:Content.Teaser>'
+        ));
+    }
+
+    public function testAReferenceWithoutANameIsAnError(): void
+    {
+        $this->expectExceptionCode(1796400001);
+
+        $this->parser->parse($this->manifest('<Acme.Site:Content.Teaser><crm:reference nodes="x"/></Acme.Site:Content.Teaser>'));
+    }
+
+    public function testAReferenceHoldsNothing(): void
+    {
+        $this->expectExceptionCode(1796400003);
+
+        $this->parser->parse($this->manifest('<Acme.Site:Content.Teaser><crm:reference name="a">x</crm:reference></Acme.Site:Content.Teaser>'));
+    }
+
+    public function testAnAssetCarriesACaption(): void
+    {
+        $manifest = $this->parser->parse($this->manifest(
+            content: '',
+            assets: '<crm:asset id="hero" href="hero.png" caption="Foto: SWK"/>'
+        ));
+
+        $asset = $manifest->assets[0];
+
+        self::assertInstanceOf(ParsedAsset::class, $asset);
+        self::assertSame('Foto: SWK', $asset->caption);
+    }
+
+    public function testAnExistingAssetTakesNoCaption(): void
+    {
+        $this->expectExceptionCode(1787097691);
+
+        $this->parser->parse($this->manifest(content: '', assets: '<crm:asset id="hero" identifier="abc" caption="x"/>'));
+    }
+
     private function manifest(string $content, string $assets = ''): string
     {
         return $this->wrap(

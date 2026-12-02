@@ -19,6 +19,7 @@ final readonly class ParsedAsset
         public string $href,
         public ?string $title,
         public int $line,
+        public ?string $caption = null,
     ) {
     }
 }

@@ -230,13 +230,14 @@ final class ManifestXmlParser
 
             $seenIds[$id] = $child->getLineNo();
             $title = $child->getAttribute('title');
+            $caption = $child->getAttribute('caption');
 
             if ($identifier !== '') {
-                // The title belongs to the asset in the media library, and this format does not
-                // write to one it did not import.
-                if ($title !== '') {
+                // Title and caption belong to the asset in the media library, and this format does
+                // not write to one it did not import.
+                if ($title !== '' || $caption !== '') {
                     throw new \RuntimeException(
-                        sprintf('Line %d: an <asset> with an "identifier" takes no "title"; the asset keeps the one it has.', $child->getLineNo()),
+                        sprintf('Line %d: an <asset> with an "identifier" takes no "title" or "caption"; the asset keeps the ones it has.', $child->getLineNo()),
                         1787097691
                     );
                 }
@@ -245,7 +246,7 @@ final class ManifestXmlParser
                 continue;
             }
 
-            $parsed[] = new ParsedAsset($id, $href, $title === '' ? null : $title, $child->getLineNo());
+            $parsed[] = new ParsedAsset($id, $href, $title === '' ? null : $title, $child->getLineNo(), $caption === '' ? null : $caption);
         }
 
         return $parsed;
@@ -325,20 +326,23 @@ final class ManifestXmlParser
     {
         $nodeTypeName = self::nodeTypeNameOf($element);
         $tetheredName = null;
+        $nodeAggregateId = null;
+        $references = [];
+        $referenceLines = [];
         $properties = [];
         $propertySources = [];
 
         foreach ($element->attributes ?? [] as $attribute) {
             /** @var \DOMAttr $attribute */
             if ($attribute->namespaceURI === self::MANIFEST_NAMESPACE) {
-                if ($attribute->localName !== 'name') {
-                    throw new \RuntimeException(
+                match ($attribute->localName) {
+                    'name' => $tetheredName = $attribute->value,
+                    'id' => $nodeAggregateId = $attribute->value,
+                    default => throw new \RuntimeException(
                         sprintf('Line %d: <%s> does not take the manifest attribute "%s".', $element->getLineNo(), $element->nodeName, $attribute->localName),
                         1787097633
-                    );
-                }
-
-                $tetheredName = $attribute->value;
+                    ),
+                };
                 continue;
             }
 
@@ -378,6 +382,31 @@ final class ManifestXmlParser
                 continue;
             }
 
+            if ($child->namespaceURI === self::MANIFEST_NAMESPACE && $child->localName === 'reference') {
+                $referenceName = $child->getAttribute('name');
+
+                if ($referenceName === '') {
+                    throw new \RuntimeException(
+                        sprintf('Line %d: a <reference> needs a "name" attribute naming the reference.', $child->getLineNo()),
+                        1796400001
+                    );
+                }
+
+                // Two blocks for one reference would leave a precedence rule to decide which
+                // targets it gets, and a silent winner is how an edit gets ignored.
+                if (isset($referenceLines[$referenceName])) {
+                    throw new \RuntimeException(
+                        sprintf('Line %d: the reference "%s" is already set on line %d. List all its targets in one <reference>.', $child->getLineNo(), $referenceName, $referenceLines[$referenceName]),
+                        1796400002
+                    );
+                }
+
+                self::requireNoElementChildren($child);
+                $referenceLines[$referenceName] = $child->getLineNo();
+                $references[$referenceName] = array_values(array_filter(preg_split('/\s+/', trim($child->getAttribute('nodes'))) ?: [], static fn (string $id): bool => $id !== ''));
+                continue;
+            }
+
             if ($child->namespaceURI === self::MANIFEST_NAMESPACE) {
                 throw new \RuntimeException(
                     sprintf('Line %d: <%s> is not allowed inside a node.', $child->getLineNo(), $child->nodeName),
@@ -390,7 +419,17 @@ final class ManifestXmlParser
 
         self::requireNoLooseText($element);
 
-        return new ParsedNode($nodeTypeName, $tetheredName, $properties, $children, $element->getLineNo());
+        return new ParsedNode($nodeTypeName, $tetheredName, $properties, $children, $element->getLineNo(), $nodeAggregateId, $references);
+    }
+
+    private static function requireNoElementChildren(\DOMElement $element): void
+    {
+        if (self::elementChildrenOf($element) !== [] || trim($element->textContent) !== '') {
+            throw new \RuntimeException(
+                sprintf('Line %d: a <reference> names its targets in the "nodes" attribute and holds nothing.', $element->getLineNo()),
+                1796400003
+            );
+        }
     }
 
     /**
