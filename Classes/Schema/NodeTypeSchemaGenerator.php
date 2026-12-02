@@ -339,10 +339,13 @@ final class NodeTypeSchemaGenerator
         $complexType = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:complexType');
         $properties = self::propertiesOf($nodeType);
 
+        $isDocument = $nodeType->isOfType(self::DOCUMENT_NODE_TYPE);
+        $hasReferences = $nodeType->getReferences() !== [];
+
         // One repeating choice over properties and children together. Order is free, and each
         // property may appear more than once — xs:all would cap it at one but in XSD 1.0 cannot
         // coexist with repeating children, and the parser rejects a duplicate property anyway.
-        if ($properties !== [] || $children !== []) {
+        if ($properties !== [] || $children !== [] || $isDocument || $hasReferences) {
             $choice = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:choice');
             $choice->setAttribute('minOccurs', '0');
             $choice->setAttribute('maxOccurs', 'unbounded');
@@ -372,6 +375,20 @@ final class NodeTypeSchemaGenerator
                 $choice->appendChild($ref);
             }
 
+            // A document holds documents beside its content. They reach it through the substitution
+            // group head, which no content element is a member of, so the choice stays unambiguous.
+            if ($isDocument) {
+                $ref = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:element');
+                $ref->setAttribute('ref', 'crm:document');
+                $choice->appendChild($ref);
+            }
+
+            if ($hasReferences) {
+                $ref = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:element');
+                $ref->setAttribute('ref', 'crm:reference');
+                $choice->appendChild($ref);
+            }
+
             $complexType->appendChild($choice);
         }
 
@@ -382,6 +399,10 @@ final class NodeTypeSchemaGenerator
         $nameAttribute = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:attribute');
         $nameAttribute->setAttribute('ref', 'crm:name');
         $complexType->appendChild($nameAttribute);
+
+        $idAttribute = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:attribute');
+        $idAttribute->setAttribute('ref', 'crm:id');
+        $complexType->appendChild($idAttribute);
 
         $element->appendChild($complexType);
 
@@ -487,6 +508,9 @@ final class NodeTypeSchemaGenerator
     {
         $allowed = [];
         $collections = [];
+        // A document reaches its child documents through crm:document. Listing them here as well
+        // would make every one of them reachable two ways, and the content model nondeterministic.
+        $isDocument = $nodeType->isOfType(self::DOCUMENT_NODE_TYPE);
 
         foreach ($nodeType->tetheredNodeTypeDefinitions as $definition) {
             // A tethered node can always be addressed by name.
@@ -503,6 +527,10 @@ final class NodeTypeSchemaGenerator
 
         if ($nodeType->isOfType(self::CONTENT_COLLECTION_NODE_TYPE) || $collections === []) {
             foreach ($candidates as $candidateName => $candidate) {
+                if ($isDocument && $candidate->isOfType(self::DOCUMENT_NODE_TYPE)) {
+                    continue;
+                }
+
                 if ($nodeType->allowsChildNodeType($candidate)) {
                     $allowed[$candidateName] = true;
                 }

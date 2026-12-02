@@ -249,9 +249,45 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
         return $end === false ? substr($schema, $start) : substr($schema, $start, $end - $start);
     }
 
-    public function testAReferenceIsNotEmittedBecauseTheFormatCannotSetOne(): void
+    /**
+     * A reference is set with <crm:reference>, never as an attribute or a property element.
+     */
+    public function testAReferenceIsNotEmittedAsAProperty(): void
     {
         self::assertStringNotContainsString('footerItems', $this->schemas['Acme.Site.xsd']);
+    }
+
+    public function testANodeTypeWithReferencesTakesCrmReference(): void
+    {
+        self::assertSame([], $this->validate(sprintf(
+            '<crm:manifest xmlns:crm="%s" xmlns:Acme.Site="Acme.Site">
+               <crm:site name="site"><crm:page path="/">
+                 <Acme.Site:Document.Page.Homepage><crm:reference name="footerItems" nodes="a b"/></Acme.Site:Document.Page.Homepage>
+               </crm:page></crm:site>
+             </crm:manifest>',
+            self::NS
+        ))['documentErrors']);
+
+        self::assertNotSame([], $this->validate($this->manifest(
+            '<Acme.Site:Content.Hero><crm:reference name="footerItems" nodes="a"/></Acme.Site:Content.Hero>'
+        ))['documentErrors']);
+    }
+
+    /**
+     * A document holds documents beside its content, and every node may carry crm:id.
+     */
+    public function testADocumentHoldsDocumentsAndEveryNodeTakesAnId(): void
+    {
+        self::assertSame([], $this->validate($this->manifest(
+            '<Acme.Site:Content.Teaser crm:id="teaser-1" number="01"/>
+             <Acme.Site:Document.Page.Homepage crm:id="child-page" title="Child">
+               <Acme.Site:Content.Hero crm:id="hero-1"/>
+             </Acme.Site:Document.Page.Homepage>'
+        ))['documentErrors']);
+
+        self::assertNotSame([], $this->validate($this->manifest(
+            '<Acme.Site:Content.Grid><Acme.Site:Document.Page.Homepage crm:id="x"/></Acme.Site:Content.Grid>'
+        ))['documentErrors']);
     }
 
     /**
@@ -358,12 +394,25 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
                 'childNodes' => ['main' => ['type' => 'Neos.Neos:ContentCollection']],
                 'references' => ['footerItems' => []],
             ],
+            // A document without a content collection: its own constraints allow documents, which
+            // it reaches through crm:document and must not list a second time.
+            'Acme.Site:Document.Folder' => [
+                'superTypes' => ['Neos.Neos:Document' => true],
+            ],
             'Acme.Site:Content.Hero' => [
                 'superTypes' => ['Neos.Neos:Content' => true],
                 'properties' => [
                     'title' => ['type' => 'string'],
                     'image' => ['type' => 'Neos\Media\Domain\Model\ImageInterface'],
                     'showDash' => ['type' => 'boolean'],
+                    // A multiple select box: its value is a JSON array, not one of the options.
+                    'consents' => [
+                        'type' => 'array',
+                        'ui' => ['inspector' => ['editorOptions' => [
+                            'multiple' => true,
+                            'values' => ['marketing' => ['label' => 'Marketing']],
+                        ]]],
+                    ],
                     'headingLevel' => [
                         'type' => 'string',
                         'ui' => ['inspector' => ['editorOptions' => [
@@ -396,11 +445,3 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
         ];
     }
 }
-                    // A multiple select box: its value is a JSON array, not one of the options.
-                    'consents' => [
-                        'type' => 'array',
-                        'ui' => ['inspector' => ['editorOptions' => [
-                            'multiple' => true,
-                            'values' => ['marketing' => ['label' => 'Marketing']],
-                        ]]],
-                    ],

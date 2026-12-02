@@ -34,6 +34,43 @@
             <xs:documentation>The tethered node this element stands for.</xs:documentation>
         </xs:annotation>
     </xs:attribute>
+    <!--
+      The node aggregate id a node is created with. Required on a document inside a document, which
+      is found by it on the next import; optional on content, which is rebuilt anyway.
+      Generated node type schemas reference this.
+    -->
+    <xs:attribute name="id" type="xs:string">
+        <xs:annotation>
+            <xs:documentation>
+                Node aggregate id: lowercase letters, digits and hyphens, at most 64 characters.
+            </xs:documentation>
+        </xs:annotation>
+    </xs:attribute>
+    <!--
+      A reference of the node it sits in, with its targets by node aggregate id. Applied once the
+      whole tree exists, so a target may be written further down. An empty nodes list clears it.
+      Generated node type schemas allow it in every node element.
+    -->
+    <xs:element name="reference">
+        <xs:annotation>
+            <xs:documentation>A reference of the enclosing node and the nodes it points at.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:attribute name="name" type="xs:string" use="required">
+                <xs:annotation>
+                    <xs:documentation>Name of the reference, as the node type declares it.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="nodes">
+                <xs:annotation>
+                    <xs:documentation>Node aggregate ids of the targets, separated by whitespace, in order.</xs:documentation>
+                </xs:annotation>
+                <xs:simpleType>
+                    <xs:list itemType="xs:string"/>
+                </xs:simpleType>
+            </xs:attribute>
+        </xs:complexType>
+    </xs:element>
 
     <!--
       Substitution group head for document node types.
@@ -123,6 +160,11 @@
             <xs:attribute name="title" type="xs:string">
                 <xs:annotation>
                     <xs:documentation>Title in the media browser. Defaults to the file name. Only with href.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="caption" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Caption, as image captions show it. Written on import, like the title. Only with href.</xs:documentation>
                 </xs:annotation>
             </xs:attribute>
         </xs:complexType>
