@@ -1,8 +1,11 @@
 parameters:
-    level: 5
+    level: 8
     paths:
         - Classes
         - Tests
-    # The package supports PHP >= 8.3 and CI runs the 8.3/8.4/8.5 matrix, so analyse
-    # against the floor — otherwise 8.4-only syntax passes locally and fails CI.
+    # The second place the PHP floor is pinned, beside require.php >=8.3 in
+    # composer.json; change both together. CI would not need it, since the lint
+    # job runs on the floor. It is for local runs: the package is developed in
+    # a project's DistributionPackages.local, inside that project's DDEV, on the
+    # project's PHP - and must still be analysed against its own oldest target.
     phpVersion: 80300
