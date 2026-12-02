@@ -537,7 +537,8 @@ final class CrCommandController extends CommandController
     private function outputMessage(string $message, array $arguments = []): void
     {
         $output = $this->output->getOutput();
-        $formatted = $output->getFormatter()->format($arguments === [] ? $message : vsprintf($message, $arguments));
+        // format() only returns null for a null message, which a string never is.
+        $formatted = $output->getFormatter()->format($arguments === [] ? $message : vsprintf($message, $arguments)) ?? '';
 
         ($output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output)->writeln($formatted);
     }

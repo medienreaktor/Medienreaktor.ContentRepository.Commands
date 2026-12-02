@@ -147,6 +147,9 @@ final class PropertyValuesParser
             );
         }
 
+        // Not checked here: a name that is no mapped class fails the lookup below, which
+        // reports it against the property.
+        /** @var class-string $type */
         try {
             $object = $this->persistenceManager->getObjectByIdentifier($identifier, $type);
         } catch (\Throwable $exception) {
