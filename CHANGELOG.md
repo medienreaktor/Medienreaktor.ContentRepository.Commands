@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-02
+
+### Changed
+
+- The Composer package no longer ships the tests, the CI workflow and the tool configuration.
+- Development accepts PHPUnit 13 beside 11.5; the code is analysed at PHPStan level 8.
+
 ## [0.7.0] - 2026-09-29
 
 ### Added
@@ -123,7 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cr:createnodeaggregate` and `cr:setnodeproperties`, dispatching Content Repository commands from
   the CLI.
 
-[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.0...HEAD
+[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.1...HEAD
+[0.7.1]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.6.1...0.7.0
 [0.6.1]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.6.0...0.6.1
 [0.6.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.5.1...0.6.0
