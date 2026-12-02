@@ -214,7 +214,7 @@ The file describes the tree it wants to exist, with node types as element names:
 | -------------- | ------ | ------------------------------------------------------------ |
 | `crm:manifest` | root   | one `crm:assets`, one `crm:site`, both optional               |
 | `crm:assets`   | 0..1   | `crm:asset`                                                  |
-| `crm:site`     | 0..1   | one or more `crm:page`; attributes `name` (required), `contentRepository`, `dimension` |
+| `crm:site`     | 0..1   | one or more `crm:page`; attributes `name` (required), `contentRepository`, `dimension`, and `domain` with `nodeType`, `package`, `title` (see [The site](#the-site)) |
 | `crm:page`     | 1..n   | exactly one document element; attribute `path` or `node` (one of them required) |
 | `crm:reference`| 0..n per node | a reference of the enclosing node; attributes `name` (required) and `nodes` |
 
@@ -276,6 +276,23 @@ For a node whose children are content:
 
 `crm:name` addresses any tethered node, and is required only for case 3.
 
+#### The site
+
+Without `domain`, the site has to exist: `site:create` made it, and the file fills it in.
+
+With `domain`, the import finds the site by that domain, then by `name` — and gives it the domain if it lacks it — and creates it otherwise, from `nodeType` and `package` (and `title`, which defaults to `name`):
+
+```xml
+<crm:site name="blog" domain="https://blog.example.com" dimension="language=de"
+          nodeType="Acme.Site:Document.Page.Homepage" package="Acme.Site" title="Blog">
+```
+
+- `domain` is a host or a URL without a path; a scheme and port are stored with the domain when given. A new domain becomes the site's primary domain if it has none.
+- A domain that belongs to a site of another name is an error: the file would otherwise fill in the wrong site.
+- `--dry-run` reports the site it would create and stops there, since its pages cannot be looked up before it exists.
+
+The domain is the one value that differs between the servers a file is imported on. Together with [references by URL](#references), it makes a file free of database ids: moving it to another server means replacing the domains.
+
 #### A page is addressed by path or by id
 
 `path` is made of node names below the site node. A document created in the Neos UI has no node name, so no path reaches it; address it by its node aggregate id instead:
@@ -313,14 +330,17 @@ A document element inside a document is a child document. It is found by its `cr
 
 #### References
 
-`<crm:reference>` inside a node sets one reference, its targets as node aggregate ids separated by whitespace, in order:
+`<crm:reference>` inside a node sets one reference, its targets separated by whitespace, in order. A target is a node aggregate id or the URL of a document:
 
 ```xml
 <Acme.Blog:Content.Teaser>
-  <crm:reference name="parentPage" nodes="5b83ed3f-202c-464a-8c8b-5b28e70c2889"/>
+  <crm:reference name="parentPage" nodes="/"/>
   <crm:reference name="categories" nodes="category-3 category-4"/>
+  <crm:reference name="footer" nodes="https://www.example.com/imprint https://www.example.com/en/privacy"/>
 </Acme.Blog:Content.Teaser>
 ```
+
+A URL is resolved the way Neos resolves a requested URL: its host names the site (a path without a host means the file's own site), the site's dimension resolver reads the dimension from it (a language prefix, say), and the rest is looked up among the URL paths of the site's documents in the live workspace. A URL that names no document is an error. Unlike an id, a URL means the same document on every server whose content has the same paths: ids of documents created on a server differ, paths do not.
 
 - References are set once the whole tree exists, so a target may be a document written further down the same file.
 - A target that does not exist is an error, and so is a reference the node type does not declare.
@@ -328,7 +348,7 @@ A document element inside a document is a child document. It is found by its `cr
 - **A matched node's references are brought to exactly what the file says**, like its properties: a reference the file does not name is cleared. A created node gets what the file names.
 - A reference written as an attribute or property element is an error that points here.
 
-An id ties the manifest to one database, like `<crm:page node="…">`.
+An id of a document the file did not create ties the manifest to one database, like `<crm:page node="…">`; a URL does not.
 
 #### Dimensions and variants
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `domain` on `<crm:site>`: the site is found by its domain, then by its name (and given the domain),
+  and created otherwise, from the new attributes `nodeType`, `package` and `title`. The domain is the
+  one value that differs between servers, so a manifest moves to another server by replacing it.
+- A reference target may be a URL: `/en/about` in the file's own site, `https://example.com/about`
+  in the site with that domain. It is resolved the way Neos resolves a requested URL, so a manifest
+  can point at documents it did not create without naming their database ids.
+- The `cr:importxml` summary reports created sites and added domains.
+
+### Changed
+
+- **Requires `neos/neos`**, for sites, domains and URL resolution. Every Neos installation has it.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
