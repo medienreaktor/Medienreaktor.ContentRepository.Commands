@@ -216,6 +216,7 @@ The file describes the tree it wants to exist, with node types as element names:
 | `crm:assets`   | 0..1   | `crm:asset`                                                  |
 | `crm:site`     | 0..1   | one or more `crm:page`; attributes `name` (required), `contentRepository`, `dimension` |
 | `crm:page`     | 1..n   | exactly one document element; attribute `path` or `node` (one of them required) |
+| `crm:reference`| 0..n per node | a reference of the enclosing node; attributes `name` (required) and `nodes` |
 
 Assets are global to the file rather than owned by the site, so a manifest may carry assets and no site: it seeds the media library and no content. A manifest with neither is an error.
 
@@ -287,7 +288,58 @@ For a node whose children are content:
 
 Either way the document has to exist already and be of the node type the file names. An id ties the manifest to one database.
 
-#### A typo is an error, a reference is a warning
+#### Documents inside documents
+
+A document element inside a document is a child document. It is found by its `crm:id`, created under its parent if it is not there, and matched otherwise — so `crm:id` is required on it: it is the document's identity across imports, and what `node://` links in the content point at. A node name would not do, since a document created in the Neos UI has none.
+
+```xml
+<crm:page path="/">
+  <Acme.Site:Document.Page.Homepage title="Blog">
+    <Acme.Site:Content.Text text="Welcome"/>
+    <Acme.Blog:Document.Article crm:id="post-2794" title="Water" uriPathSegment="water">
+      <crm:reference name="categories" nodes="category-3 category-4"/>
+      <Acme.Site:Content.Text text="See &lt;a href=&quot;node://post-2795&quot;&gt;the other post&lt;/a&gt;."/>
+    </Acme.Blog:Document.Article>
+  </Acme.Site:Document.Page.Homepage>
+</crm:page>
+```
+
+- Created documents are appended under their parent, in document order.
+- **A document the file does not mention is left alone**, unlike content: pages are where editors work.
+- **A document is never moved.** One that sits under a different parent than the file says is an error, because the file is then most likely pointing at the wrong node.
+- The import fails if a matched document has a different node type than the file says.
+
+`crm:id` may sit on content too; content is rebuilt, so the id is free again by the time it is created.
+
+#### References
+
+`<crm:reference>` inside a node sets one reference, its targets as node aggregate ids separated by whitespace, in order:
+
+```xml
+<Acme.Blog:Content.Teaser>
+  <crm:reference name="parentPage" nodes="5b83ed3f-202c-464a-8c8b-5b28e70c2889"/>
+  <crm:reference name="categories" nodes="category-3 category-4"/>
+</Acme.Blog:Content.Teaser>
+```
+
+- References are set once the whole tree exists, so a target may be a document written further down the same file.
+- A target that does not exist is an error, and so is a reference the node type does not declare.
+- An empty `nodes` clears the reference.
+- **A matched node's references are brought to exactly what the file says**, like its properties: a reference the file does not name is cleared. A created node gets what the file names.
+- A reference written as an attribute or property element is an error that points here.
+
+An id ties the manifest to one database, like `<crm:page node="…">`.
+
+#### Dimensions and variants
+
+A manifest describes its site in one dimension space point. To fill a site in several, write one manifest per point and import them **general first**: German, then English where English is German's specialization.
+
+- A matched document that the file's dimension reaches only through fallback gets a variant there before its properties are written, so they land in that dimension and not in the one it falls back to. Its tethered collections come along.
+- A document that exists only in a dimension the file cannot see — a peer — gets a variant from the first dimension it occupies.
+- Content is removed for the file's point and its specializations, never for a peer or a generalization. So the English import replaces what English fell back to, and leaves German alone.
+- The general import puts its content into the specializations too, until their own import replaces it. Re-running only the German one leaves English showing German content.
+
+#### A typo is an error
 
 A property the node type does not declare stops the import:
 
@@ -295,17 +347,11 @@ A property the node type does not declare stops the import:
 Error: Line 6: Acme.Site:Document.Page.Homepage has no property "titel".
 ```
 
-A property that is really a reference warns and is skipped; the rest of the import proceeds. This format cannot set references.
-
-```
-Warning: Line 10: "footerItems" of Acme.Site:Document.Page.Homepage is a reference, not a property. This format cannot set references yet, so it was skipped.
-```
-
-Warnings are printed as they are collected and counted in the summary.
-
 #### Assets are declared once and referenced by id
 
 `<crm:assets>` lists the files the content needs; content refers to them by id (`image="hero"`). Ids are local to the file. A relative `href` resolves against the directory of the manifest, not the working directory of the command. Importing deduplicates on content, so re-running does not fill the media library with copies.
+
+`title` and `caption` are written when the file is imported, not on a reused asset.
 
 An asset already in the media library is named by its `identifier` instead of an `href`, and used as it is — no file is read and its title is left alone. That is the way to reuse an image variant, whose crop no file on disk reproduces. Like a page id, it ties the manifest to one database. A dry run looks the identifier up and fails if nothing is there.
 
@@ -358,9 +404,13 @@ No schema is ever copied. Two schemas sharing a `targetNamespace` resolve silent
 
 The node type name and each property's declared type are emitted as `xs:documentation`.
 
+- **Which nodes take `crm:reference`**: those whose node type declares references.
+- **Documents inside documents**, through `crm:document` on every document type.
+- **`crm:id`** on every node element.
+
 Not emitted:
 
-- **References.** The format cannot set one.
+- **References as properties.** They are set with `crm:reference`.
 - **Underscore-prefixed properties.** Neos declares `_nodeType`, `_hidden` and the like so the inspector renders an editor, then intercepts them by name and issues something other than a property write. Setting one stores a value nothing reads.
 
 A node type with several content collections gets the union of their constraints, which is wider than the importer allows.

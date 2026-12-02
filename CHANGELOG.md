@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A document inside a document is created under it if it is not there, and matched otherwise. It is
+  found by `crm:id`, which it therefore requires: the node aggregate id it is created with, and the
+  one links point at. A document the file does not mention is left alone, and none is ever moved.
+- `crm:id` on any node sets the node aggregate id it is created with.
+- `<crm:reference name="…" nodes="id id …"/>` inside a node sets a reference. References are applied
+  once the whole tree exists, so a target may be written further down; an empty `nodes` clears one.
+  A matched node's references are brought to exactly what the file says, like its properties.
+- A matched document the file's dimension reaches only through fallback gets a variant there first,
+  so its properties are written in that dimension and not in the one it falls back to.
+- `caption` on `<crm:asset href="…">`, written on import like the title.
+- The `cr:importxml` summary counts created documents, created variants and set references.
+- `cr:exportxsd` emits `crm:id` on every node element, `crm:reference` on node types with references,
+  and `crm:document` as a child of every document type.
+
+### Changed
+
+- **Content is removed for the file's dimension space point and its specializations**
+  (`allSpecializations`), no longer in every variant (`allVariants`). A peer variant, say a separate
+  translation, survives an import, and so does the generalization a specialization falls back to. A
+  site with one dimension value per manifest sees no difference. Import a general manifest before a
+  special one: the general import puts its content into the specialization too, until the special
+  import replaces it.
+- **A reference written as an attribute or property element is an error**, pointing at
+  `<crm:reference>`. It used to be a warning and skipped.
+
+### Fixed
+
+- `cr:exportxsd` no longer offers a multiple select box's options as an enumeration. Its value is a
+  JSON array, which no single option matched, so every valid manifest setting one failed validation.
+
 ## [0.7.1] - 2026-12-02
 
 ### Changed
