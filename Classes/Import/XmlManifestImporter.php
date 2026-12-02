@@ -20,6 +20,10 @@ use Neos\ContentRepository\Core\DimensionSpace\OriginDimensionSpacePoint;
 use Neos\ContentRepository\Core\Feature\NodeCreation\Command\CreateNodeAggregateWithNode;
 use Neos\ContentRepository\Core\Feature\NodeModification\Command\SetNodeProperties;
 use Neos\ContentRepository\Core\Feature\NodeModification\Dto\PropertyValuesToWrite;
+use Neos\ContentRepository\Core\Feature\NodeReferencing\Command\SetNodeReferences;
+use Neos\ContentRepository\Core\Feature\NodeReferencing\Dto\NodeReferencesForName;
+use Neos\ContentRepository\Core\Feature\NodeReferencing\Dto\NodeReferencesToWrite;
+use Neos\ContentRepository\Core\Feature\NodeVariation\Command\CreateNodeVariant;
 use Neos\ContentRepository\Core\Feature\NodeRemoval\Command\RemoveNodeAggregate;
 use Neos\ContentRepository\Core\NodeType\NodeType;
 use Neos\ContentRepository\Core\NodeType\NodeTypeName;
@@ -31,8 +35,10 @@ use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\Projection\ContentGraph\VisibilityConstraints;
 use Neos\ContentRepository\Core\SharedModel\ContentRepository\ContentRepositoryId;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateId;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateIds;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeName;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeVariantSelectionStrategy;
+use Neos\ContentRepository\Core\SharedModel\Node\ReferenceName;
 use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\ContentRepositoryRegistry\ContentRepositoryRegistry;
 use Neos\Flow\Annotations as Flow;
@@ -47,10 +53,21 @@ use Neos\Media\Domain\Model\AssetInterface;
  * - **A document addressed by a page path is matched, never created.** In Neos 9 the site node is
  *   itself a document — the homepage — and `site:create` made it. Recreating it would take the site
  *   with it.
+ * - **A document inside a document is found by its crm:id, and created if it is not there.** Its
+ *   id is what other content links to, so it has to survive a rebuild. A document the file does not
+ *   mention is left alone: pages are where editors work, and a file that removed what it did not
+ *   know about would take their pages with it.
  * - **Content is rebuilt.** The children of every container the file describes are removed and
  *   written again in document order, because a seed that appended would double its content on the
  *   second run and one that merged would need identity the file does not carry. Editor changes under
  *   a seeded collection are therefore lost on import, which is the trade a seed makes.
+ * - **The file speaks for its dimension and what inherits from it.** A document it reaches only
+ *   through fallback gets a variant of its own first, so that its properties are written there and
+ *   not into the dimension it falls back to. Content is removed for the file's dimension space point
+ *   and its specializations, never for a peer or a generalization. So a general manifest followed by
+ *   a special one (German, then English as German's specialization) leaves both intact.
+ * - **References are set last**, once every node the file creates exists, so a node may point at
+ *   one written further down.
  *
  * **Where content goes is derived from the node type, never hardcoded.** `main` is not a Neos fact:
  * core declares no tethered node by that name, and each site package repeats the convention for
@@ -75,6 +92,14 @@ final class XmlManifestImporter
      */
     private const string CONTENT_COLLECTION_NODE_TYPE = 'Neos.Neos:ContentCollection';
     private const string SITES_NODE_TYPE = 'Neos.Neos:Sites';
+    private const string DOCUMENT_NODE_TYPE = 'Neos.Neos:Document';
+
+    /**
+     * The crm:reference blocks of the nodes written so far, applied once the whole tree exists.
+     *
+     * @var list<array{nodeAggregateId:NodeAggregateId,parsed:ParsedNode,matched:bool}>
+     */
+    private array $pendingReferences = [];
 
     public function __construct(
         private readonly ContentRepositoryRegistry $contentRepositoryRegistry,
@@ -95,6 +120,7 @@ final class XmlManifestImporter
         bool $dryRun = false,
     ): ImportReport {
         $report = new ImportReport();
+        $this->pendingReferences = [];
 
         // Assets first, and independently of any site: the media library is global, and a manifest
         // is allowed to seed it and nothing else.
@@ -133,12 +159,15 @@ final class XmlManifestImporter
                 $documentNodeType = self::requireNodeType($contentRepository, $document->nodeTypeName, $page->document->line);
 
                 $this->propertyValuesOf($page->document, $documentNodeType, $assets, $declaredAssetIds, true, $report);
+                self::validateReferenceNames($page->document, $documentNodeType);
                 $this->validateChildren($page->document, $documentNodeType, $contentRepository, $declaredAssetIds, $report);
 
                 continue;
             }
 
+            $document = $this->occupy($document, $contentRepository, $subgraph, $workspace, $origin, $page->document->line, $report);
             $this->reconcileProperties($page->document, $document, $contentRepository, $workspace, $assets, $declaredAssetIds, $report);
+            $this->pendingReferences[] = ['nodeAggregateId' => $document->aggregateId, 'parsed' => $page->document, 'matched' => true];
 
             $this->importChildren(
                 $page->document,
@@ -153,6 +182,10 @@ final class XmlManifestImporter
                 $onMessage,
                 $report,
             );
+        }
+
+        if (!$dryRun) {
+            $this->applyReferences($contentRepository, $workspace, $origin, $report);
         }
 
         return $report;
@@ -195,7 +228,7 @@ final class XmlManifestImporter
             }
 
             try {
-                $result = $this->assetImporter->import($asset->href, $asset->title, $baseDirectory);
+                $result = $this->assetImporter->import($asset->href, $asset->title, $baseDirectory, $asset->caption);
             } catch (\Exception $exception) {
                 throw new \RuntimeException(
                     sprintf('Line %d: the asset "%s" could not be imported: %s', $asset->line, $asset->id, $exception->getMessage()),
@@ -321,6 +354,7 @@ final class XmlManifestImporter
         $nodeType = self::requireNodeType($contentRepository, $node->nodeTypeName, $parsed->line);
 
         [$tethered, $content] = self::partitionChildren($parsed->children);
+        [$documents, $content] = self::partitionDocuments($content, $contentRepository);
 
         // Which content collections the file spoke about. Whatever is left over is emptied below:
         // the file is the whole truth about this node, so a collection it says nothing about holds
@@ -330,9 +364,11 @@ final class XmlManifestImporter
         foreach ($tethered as $child) {
             $definition = self::tetheredDefinitionFor($child, $nodeType, $node->nodeTypeName->value);
             $target = $this->requireChildByName($node, $definition->name, $subgraph, $child->line);
+            $target = $this->occupy($target, $contentRepository, $subgraph, $workspace, $origin, $child->line, $report);
             $addressed[$definition->name->value] = true;
 
             $this->reconcileProperties($child, $target, $contentRepository, $workspace, $assets, $declaredAssetIds, $report);
+            $this->pendingReferences[] = ['nodeAggregateId' => $target->aggregateId, 'parsed' => $child, 'matched' => true];
             $this->importChildren($child, $target, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
         }
 
@@ -352,6 +388,10 @@ final class XmlManifestImporter
         } elseif ($nodeType->isOfType(self::CONTENT_COLLECTION_NODE_TYPE)) {
             // The node is a collection and the file gives it nothing, so it holds nothing.
             $this->removeChildrenOf($node, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $report);
+        }
+
+        foreach ($documents as $child) {
+            $this->importDocument($child, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
         }
 
         // contentCollectionOf() is deliberately not consulted here: it refuses to choose between
@@ -401,7 +441,9 @@ final class XmlManifestImporter
         $nodeTypeName = NodeTypeName::fromString($parsed->nodeTypeName);
         $nodeType = self::requireNodeType($contentRepository, $nodeTypeName, $parsed->line);
         $propertyValues = PropertyValuesToWrite::fromArray($this->propertyValuesOf($parsed, $nodeType, $assets, $declaredAssetIds, false, $report));
-        $nodeAggregateId = NodeAggregateId::create();
+        // Content is rebuilt, so a crm:id here is free again by the time it is created: the node
+        // that held it last time was removed with its container's children.
+        $nodeAggregateId = self::nodeAggregateIdOf($parsed) ?? NodeAggregateId::create();
 
         try {
             $contentRepository->handle(CreateNodeAggregateWithNode::create(
@@ -423,6 +465,7 @@ final class XmlManifestImporter
         }
 
         $report->nodesCreated++;
+        $this->pendingReferences[] = ['nodeAggregateId' => $nodeAggregateId, 'parsed' => $parsed, 'matched' => false];
 
         // The subgraph is a read model over the graph as it was, so the node just written has to be
         // read back before anything can be hung off it.
@@ -465,11 +508,23 @@ final class XmlManifestImporter
         }
 
         [$tethered, $content] = self::partitionChildren($parsed->children);
+        [$documents, $content] = self::partitionDocuments($content, $contentRepository);
 
         foreach ($tethered as $child) {
             $definition = self::tetheredDefinitionFor($child, $nodeType, $nodeType->name->value);
+            $tetheredNodeType = self::requireNodeType($contentRepository, $definition->nodeTypeName, $child->line);
 
-            $this->validateChildren($child, self::requireNodeType($contentRepository, $definition->nodeTypeName, $child->line), $contentRepository, $declaredAssetIds, $report);
+            self::validateReferenceNames($child, $tetheredNodeType);
+            $this->validateChildren($child, $tetheredNodeType, $contentRepository, $declaredAssetIds, $report);
+        }
+
+        foreach ($documents as $child) {
+            self::requireDocumentId($child);
+            $childNodeType = self::requireNodeType($contentRepository, NodeTypeName::fromString($child->nodeTypeName), $child->line);
+
+            $this->propertyValuesOf($child, $childNodeType, [], $declaredAssetIds, true, $report);
+            self::validateReferenceNames($child, $childNodeType);
+            $this->validateChildren($child, $childNodeType, $contentRepository, $declaredAssetIds, $report);
         }
 
         if ($content === []) {
@@ -484,6 +539,7 @@ final class XmlManifestImporter
             $childNodeType = self::requireNodeType($contentRepository, NodeTypeName::fromString($child->nodeTypeName), $child->line);
 
             $this->propertyValuesOf($child, $childNodeType, [], $declaredAssetIds, true, $report);
+            self::validateReferenceNames($child, $childNodeType);
             $report->nodesCreated++;
 
             $this->validateChildren($child, $childNodeType, $contentRepository, $declaredAssetIds, $report);
@@ -594,7 +650,10 @@ final class XmlManifestImporter
                 workspaceName: $workspace,
                 nodeAggregateId: $child->aggregateId,
                 coveredDimensionSpacePoint: $dimensionSpacePoint,
-                nodeVariantSelectionStrategy: NodeVariantSelectionStrategy::STRATEGY_ALL_VARIANTS,
+                // The file's dimension and what inherits from it. A peer variant, say a separate
+                // translation, is not the file's to remove, and neither is the generalization a
+                // specialization falls back to.
+                nodeVariantSelectionStrategy: NodeVariantSelectionStrategy::STRATEGY_ALL_SPECIALIZATIONS,
             ));
 
             $report->nodesRemoved++;
@@ -625,9 +684,10 @@ final class XmlManifestImporter
         foreach ($parsed->properties as $propertyName => $raw) {
             if (!$nodeType->hasProperty($propertyName)) {
                 if ($nodeType->hasReference($propertyName)) {
-                    $this->warn($report, sprintf('Line %d: "%s" of %s is a reference, not a property. This format cannot set references yet, so it was skipped.', $parsed->line, $propertyName, $parsed->nodeTypeName));
-
-                    continue;
+                    throw new \RuntimeException(
+                        sprintf('Line %d: "%s" of %s is a reference, not a property. Set it with <crm:reference name="%2$s" nodes="…"/>.', $parsed->line, $propertyName, $parsed->nodeTypeName),
+                        1796400010
+                    );
                 }
 
                 throw new \RuntimeException(
@@ -670,17 +730,6 @@ final class XmlManifestImporter
         }
 
         return $values;
-    }
-
-    /**
-     * Records a warning and puts it in front of the reader straight away.
-     *
-     * Both, because a warning buried in a summary after a hundred lines of progress is a warning
-     * nobody reads, and one that only streams past is one nobody can count.
-     */
-    private function warn(ImportReport $report, string $message): void
-    {
-        $report->warnings[] = $message;
     }
 
     /**
@@ -750,6 +799,297 @@ final class XmlManifestImporter
         }
 
         $report->nodesReconciled++;
+    }
+
+    /**
+     * A document inside a document: found by its crm:id, created under its parent if it is not there.
+     *
+     * The id is required because it is the document's identity across imports and what links point
+     * at; a node name would not do, since a document created in the Neos UI has none. A document is
+     * never moved: one that sits under another parent than the file says is reported, because the file
+     * is then most likely pointing at the wrong node.
+     *
+     * @param array<string,AssetInterface> $assets
+     * @param array<string,int> $declaredAssetIds
+     */
+    private function importDocument(
+        ParsedNode $parsed,
+        Node $parent,
+        ContentRepository $contentRepository,
+        ContentSubgraphInterface $subgraph,
+        WorkspaceName $workspace,
+        OriginDimensionSpacePoint $origin,
+        DimensionSpacePoint $dimensionSpacePoint,
+        array $assets,
+        array $declaredAssetIds,
+        \Closure $onMessage,
+        ImportReport $report,
+    ): void {
+        $nodeAggregateId = self::requireDocumentId($parsed);
+        $nodeTypeName = NodeTypeName::fromString($parsed->nodeTypeName);
+        $nodeType = self::requireNodeType($contentRepository, $nodeTypeName, $parsed->line);
+        $aggregate = $contentRepository->getContentGraph($workspace)->findNodeAggregateById($nodeAggregateId);
+
+        if ($aggregate === null) {
+            try {
+                $contentRepository->handle(CreateNodeAggregateWithNode::create(
+                    workspaceName: $workspace,
+                    nodeAggregateId: $nodeAggregateId,
+                    nodeTypeName: $nodeTypeName,
+                    originDimensionSpacePoint: $origin,
+                    parentNodeAggregateId: $parent->aggregateId,
+                    initialPropertyValues: PropertyValuesToWrite::fromArray($this->propertyValuesOf($parsed, $nodeType, $assets, $declaredAssetIds, false, $report)),
+                ));
+            } catch (\Exception $exception) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: <%s> could not be created under %s: %s', $parsed->line, $parsed->nodeTypeName, $parent->nodeTypeName->value, $exception->getMessage()),
+                    1796400020,
+                    $exception
+                );
+            }
+
+            $report->documentsCreated++;
+            $onMessage(sprintf('Document %s: %s, created', $nodeAggregateId->value, $parsed->nodeTypeName));
+            $this->pendingReferences[] = ['nodeAggregateId' => $nodeAggregateId, 'parsed' => $parsed, 'matched' => false];
+
+            $this->importChildren($parsed, $this->readBack($nodeAggregateId, $parsed, $subgraph), $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+
+            return;
+        }
+
+        if ($aggregate->nodeTypeName->value !== $parsed->nodeTypeName) {
+            throw new \RuntimeException(
+                sprintf('Line %d: the document %s is a %s, but the file describes a %s.', $parsed->line, $nodeAggregateId->value, $aggregate->nodeTypeName->value, $parsed->nodeTypeName),
+                1796400022
+            );
+        }
+
+        $node = $subgraph->findNodeById($nodeAggregateId);
+
+        if ($node === null) {
+            // It exists, but this file's dimension cannot see it, as with a document written in a
+            // peer dimension. It gets a variant here, from the first dimension it occupies.
+            $source = null;
+
+            foreach ($aggregate->occupiedDimensionSpacePoints as $occupied) {
+                $source = $occupied;
+                break;
+            }
+
+            if ($source === null) {
+                throw new \RuntimeException(sprintf('Line %d: the document %s occupies no dimension space point.', $parsed->line, $nodeAggregateId->value), 1796400021);
+            }
+
+            $this->createVariant($nodeAggregateId, $source, $origin, $contentRepository, $workspace, $parsed->line, $report);
+            $node = $this->readBack($nodeAggregateId, $parsed, $subgraph);
+        }
+
+        $actualParent = $subgraph->findParentNode($nodeAggregateId);
+
+        if ($actualParent === null || !$actualParent->aggregateId->equals($parent->aggregateId)) {
+            throw new \RuntimeException(
+                sprintf('Line %d: the document %s sits under %s, not under %s where the file puts it. This format does not move documents.', $parsed->line, $nodeAggregateId->value, $actualParent?->aggregateId->value ?? 'nothing', $parent->aggregateId->value),
+                1796400023
+            );
+        }
+
+        $node = $this->occupy($node, $contentRepository, $subgraph, $workspace, $origin, $parsed->line, $report);
+        $onMessage(sprintf('Document %s: %s', $nodeAggregateId->value, $parsed->nodeTypeName));
+
+        $this->reconcileProperties($parsed, $node, $contentRepository, $workspace, $assets, $declaredAssetIds, $report);
+        $this->pendingReferences[] = ['nodeAggregateId' => $nodeAggregateId, 'parsed' => $parsed, 'matched' => true];
+        $this->importChildren($parsed, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+    }
+
+    /**
+     * The node as this file's dimension holds it, given a variant there first if it only reaches it
+     * through fallback.
+     *
+     * Without this, an English file matching a German document that English merely falls back to
+     * would write its English properties into the German node, which is the one place they must not
+     * go. The variant takes its tethered children along, so the content beneath it lands there too.
+     */
+    private function occupy(
+        Node $node,
+        ContentRepository $contentRepository,
+        ContentSubgraphInterface $subgraph,
+        WorkspaceName $workspace,
+        OriginDimensionSpacePoint $origin,
+        int $line,
+        ImportReport $report,
+    ): Node {
+        if ($node->originDimensionSpacePoint->equals($origin)) {
+            return $node;
+        }
+
+        $this->createVariant($node->aggregateId, $node->originDimensionSpacePoint, $origin, $contentRepository, $workspace, $line, $report);
+
+        $variant = $subgraph->findNodeById($node->aggregateId);
+
+        if ($variant === null || !$variant->originDimensionSpacePoint->equals($origin)) {
+            throw new \RuntimeException(
+                sprintf('Line %d: %s was given a variant in %s but cannot be read back there.', $line, $node->aggregateId->value, $origin->toJson()),
+                1796400025
+            );
+        }
+
+        return $variant;
+    }
+
+    private function createVariant(
+        NodeAggregateId $nodeAggregateId,
+        OriginDimensionSpacePoint $source,
+        OriginDimensionSpacePoint $target,
+        ContentRepository $contentRepository,
+        WorkspaceName $workspace,
+        int $line,
+        ImportReport $report,
+    ): void {
+        try {
+            $contentRepository->handle(CreateNodeVariant::create($workspace, $nodeAggregateId, $source, $target));
+        } catch (\Exception $exception) {
+            throw new \RuntimeException(
+                sprintf('Line %d: %s could not be given a variant in %s: %s', $line, $nodeAggregateId->value, $target->toJson(), $exception->getMessage()),
+                1796400024,
+                $exception
+            );
+        }
+
+        $report->variantsCreated++;
+    }
+
+    private function readBack(NodeAggregateId $nodeAggregateId, ParsedNode $parsed, ContentSubgraphInterface $subgraph): Node
+    {
+        return $subgraph->findNodeById($nodeAggregateId) ?? throw new \RuntimeException(
+            sprintf('Line %d: <%s> was written as %s but cannot be read back.', $parsed->line, $parsed->nodeTypeName, $nodeAggregateId->value),
+            1796400026
+        );
+    }
+
+    /**
+     * Sets the references of every node written, once all of them exist.
+     *
+     * A created node gets the references the file names. A matched node gets its whole reference set
+     * brought to what the file says, the way its properties are: a reference the file does not name
+     * is cleared, so that removing a line from the file removes it from the node.
+     */
+    private function applyReferences(ContentRepository $contentRepository, WorkspaceName $workspace, OriginDimensionSpacePoint $origin, ImportReport $report): void
+    {
+        $graph = $contentRepository->getContentGraph($workspace);
+
+        foreach ($this->pendingReferences as $pending) {
+            $parsed = $pending['parsed'];
+            $nodeType = self::requireNodeType($contentRepository, NodeTypeName::fromString($parsed->nodeTypeName), $parsed->line);
+            self::validateReferenceNames($parsed, $nodeType);
+
+            $names = $pending['matched'] ? array_map('strval', array_keys($nodeType->getReferences())) : array_keys($parsed->references);
+
+            if ($names === []) {
+                continue;
+            }
+
+            $references = [];
+
+            foreach ($names as $name) {
+                $targets = [];
+
+                foreach ($parsed->references[$name] ?? [] as $target) {
+                    try {
+                        $targetId = NodeAggregateId::fromString($target);
+                    } catch (\InvalidArgumentException $exception) {
+                        throw new \RuntimeException(sprintf('Line %d: "%s" in the reference "%s" is not a node aggregate id.', $parsed->line, $target, $name), 1796400027, $exception);
+                    }
+
+                    if ($graph->findNodeAggregateById($targetId) === null) {
+                        throw new \RuntimeException(
+                            sprintf('Line %d: the reference "%s" of %s points at %s, and no node has that id.', $parsed->line, $name, $parsed->nodeTypeName, $target),
+                            1796400028
+                        );
+                    }
+
+                    $targets[] = $targetId;
+                }
+
+                $references[] = $targets === []
+                    ? NodeReferencesForName::createEmpty(ReferenceName::fromString($name))
+                    : NodeReferencesForName::fromTargets(ReferenceName::fromString($name), NodeAggregateIds::create(...$targets));
+            }
+
+            try {
+                $contentRepository->handle(SetNodeReferences::create($workspace, $pending['nodeAggregateId'], $origin, NodeReferencesToWrite::create(...$references)));
+            } catch (\Exception $exception) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: the references of <%s> could not be set: %s', $parsed->line, $parsed->nodeTypeName, $exception->getMessage()),
+                    1796400029,
+                    $exception
+                );
+            }
+
+            $report->referencesSet += count($parsed->references);
+        }
+    }
+
+    private static function validateReferenceNames(ParsedNode $parsed, NodeType $nodeType): void
+    {
+        foreach (array_keys($parsed->references) as $name) {
+            if ($nodeType->hasReference((string)$name)) {
+                continue;
+            }
+
+            throw new \RuntimeException(
+                $nodeType->hasProperty((string)$name)
+                    ? sprintf('Line %d: "%s" of %s is a property, not a reference. Set it as an attribute or a property element.', $parsed->line, $name, $parsed->nodeTypeName)
+                    : sprintf('Line %d: %s has no reference "%s".', $parsed->line, $parsed->nodeTypeName, $name),
+                1796400030
+            );
+        }
+    }
+
+    private static function requireDocumentId(ParsedNode $parsed): NodeAggregateId
+    {
+        return self::nodeAggregateIdOf($parsed) ?? throw new \RuntimeException(
+            sprintf('Line %d: <%s> is a document inside a document, so it needs a crm:id: the id it is found by on the next import, and the one links point at.', $parsed->line, $parsed->nodeTypeName),
+            1796400031
+        );
+    }
+
+    private static function nodeAggregateIdOf(ParsedNode $parsed): ?NodeAggregateId
+    {
+        if ($parsed->nodeAggregateId === null) {
+            return null;
+        }
+
+        try {
+            return NodeAggregateId::fromString($parsed->nodeAggregateId);
+        } catch (\InvalidArgumentException $exception) {
+            throw new \RuntimeException(sprintf('Line %d: crm:id "%s" is not a node aggregate id.', $parsed->line, $parsed->nodeAggregateId), 1796400032, $exception);
+        }
+    }
+
+    /**
+     * Splits documents off the content children: a document is placed under its parent document
+     * itself, never into a content collection, whose constraints exclude it anyway.
+     *
+     * @param array<int,ParsedNode> $children
+     * @return array{0:array<int,ParsedNode>,1:array<int,ParsedNode>}
+     */
+    private static function partitionDocuments(array $children, ContentRepository $contentRepository): array
+    {
+        $documents = [];
+        $content = [];
+
+        foreach ($children as $child) {
+            $nodeType = $contentRepository->getNodeTypeManager()->getNodeType(NodeTypeName::fromString($child->nodeTypeName));
+
+            if ($nodeType?->isOfType(self::DOCUMENT_NODE_TYPE) === true) {
+                $documents[] = $child;
+                continue;
+            }
+
+            $content[] = $child;
+        }
+
+        return [$documents, $content];
     }
 
     /**

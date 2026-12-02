@@ -346,11 +346,14 @@ final class CrCommandController extends CommandController
             }
 
             $this->outputMessage(
-                '<success>Created %d node(s) in %d page(s), reconciled %d matched node(s), removed %d, assets: %d imported, %d reused, %d referenced.</success>%s',
+                '<success>Created %d node(s) and %d document(s) in %d page(s), reconciled %d matched node(s), created %d variant(s), set %d reference(s), removed %d, assets: %d imported, %d reused, %d referenced.</success>%s',
                 [
                     $report->nodesCreated,
+                    $report->documentsCreated,
                     $report->pagesVisited,
                     $report->nodesReconciled,
+                    $report->variantsCreated,
+                    $report->referencesSet,
                     $report->nodesRemoved,
                     $report->assetsImported,
                     $report->assetsReused,

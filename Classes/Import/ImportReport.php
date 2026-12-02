@@ -16,6 +16,9 @@ final class ImportReport
     public int $nodesCreated = 0;
     public int $pagesVisited = 0;
     public int $nodesReconciled = 0;
+    public int $documentsCreated = 0;
+    public int $variantsCreated = 0;
+    public int $referencesSet = 0;
 
     /**
      * Things the file asked for that were skipped rather than done.

@@ -7,6 +7,7 @@ namespace Medienreaktor\ContentRepository\Commands\Media;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\Persistence\PersistenceManagerInterface;
 use Neos\Flow\ResourceManagement\ResourceManager;
+use Neos\Media\Domain\Model\Asset;
 use Neos\Media\Domain\Model\AssetInterface;
 use Neos\Media\Domain\Repository\AssetRepository;
 use Neos\Media\Domain\Strategy\AssetModelMappingStrategyInterface;
@@ -43,10 +44,11 @@ final class AssetImporter
      * @param string $href A path, absolute or relative to $baseDirectory, or an http(s) URL
      * @param string|null $title Title as it appears in the media browser; defaults to the file name
      * @param string|null $baseDirectory Directory a relative path is resolved against; defaults to the current one
+     * @param string|null $caption Caption of the asset, as image captions show it; only written on import, like the title
      * @return array{asset:AssetInterface,reused:bool}
      * @throws \RuntimeException if the file cannot be read or fetched
      */
-    public function import(string $href, ?string $title = null, ?string $baseDirectory = null): array
+    public function import(string $href, ?string $title = null, ?string $baseDirectory = null, ?string $caption = null): array
     {
         $isRemote = self::isRemote($href);
         $file = $isRemote ? $this->fetch($href) : self::resolve($href, $baseDirectory);
@@ -74,6 +76,11 @@ final class AssetImporter
             /** @var AssetInterface $asset */
             $asset = new $className($resource);
             $asset->setTitle($title ?? self::filenameOf($href));
+
+            // The caption lives on Asset, not on its interface.
+            if ($caption !== null && $asset instanceof Asset) {
+                $asset->setCaption($caption);
+            }
 
             $this->assetRepository->add($asset);
 
