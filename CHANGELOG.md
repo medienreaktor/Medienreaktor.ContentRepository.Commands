@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Added
 
 - `crm:hidden="true"` on a node hides it (the Neos UI's "hide") in the file's dimension space point
@@ -194,7 +196,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cr:createnodeaggregate` and `cr:setnodeproperties`, dispatching Content Repository commands from
   the CLI.
 
-[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.9.0...HEAD
+[Unreleased]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.10.0...HEAD
+[0.10.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.9.0...0.10.0
 [0.9.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.8.0...0.9.0
 [0.8.0]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.1...0.8.0
 [0.7.1]: https://github.com/medienreaktor/Medienreaktor.ContentRepository.Commands/compare/0.7.0...0.7.1
