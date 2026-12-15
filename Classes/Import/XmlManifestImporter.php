@@ -441,12 +441,13 @@ final class XmlManifestImporter
             $this->removeChildrenOf($node, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $report);
         }
 
-        foreach ($documents as $child) {
-            $this->importDocument($child, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
-        }
-
+        // Pruned first: a document that goes may hold the URL path one of the listed ones is to get.
         if ($parsed->prune) {
             $this->pruneDocuments($parsed, $documents, $node, $nodeType, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $onMessage, $report);
+        }
+
+        foreach ($documents as $child) {
+            $this->importDocument($child, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
         }
 
         // contentCollectionOf() is deliberately not consulted here: it refuses to choose between
