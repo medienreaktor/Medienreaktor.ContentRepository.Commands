@@ -42,7 +42,7 @@
       "package-key": "Medienreaktor.ContentRepository.Commands"
     },
     "branch-alias": {
-      "dev-master": "0.10.x-dev"
+      "dev-master": "0.11.x-dev"
     }
   },
   "scripts": {
