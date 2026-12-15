@@ -420,6 +420,10 @@ final class XmlManifestImporter
             $this->importDocument($child, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
         }
 
+        if ($parsed->prune) {
+            $this->pruneDocuments($parsed, $documents, $node, $nodeType, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $onMessage, $report);
+        }
+
         // contentCollectionOf() is deliberately not consulted here: it refuses to choose between
         // several collections, and emptying does not have to choose -- every one of them that the
         // file left unmentioned is cleared.
@@ -684,6 +688,60 @@ final class XmlManifestImporter
             ));
 
             $report->nodesRemoved++;
+        }
+    }
+
+    /**
+     * Removes the child documents of a crm:prune document that the file does not list.
+     *
+     * Documents are otherwise left alone, because pages are where editors work. crm:prune is the
+     * file saying that here it knows them all: an export whose source dropped a page, or now files
+     * it elsewhere, would leave the old document standing, and its path in the way of the new one.
+     * The removal reaches the file's dimension and what inherits from it, like content.
+     *
+     * @param array<int,ParsedNode> $documents
+     */
+    private function pruneDocuments(
+        ParsedNode $parsed,
+        array $documents,
+        Node $node,
+        NodeType $nodeType,
+        ContentSubgraphInterface $subgraph,
+        ContentRepository $contentRepository,
+        WorkspaceName $workspace,
+        DimensionSpacePoint $dimensionSpacePoint,
+        \Closure $onMessage,
+        ImportReport $report,
+    ): void {
+        if (!$nodeType->isOfType(self::DOCUMENT_NODE_TYPE)) {
+            throw new \RuntimeException(
+                sprintf('Line %d: crm:prune is for documents, and %s is not one.', $parsed->line, $parsed->nodeTypeName),
+                1796500033
+            );
+        }
+
+        $listed = [];
+
+        foreach ($documents as $document) {
+            $listed[(string)$document->nodeAggregateId] = true;
+        }
+
+        $children = $subgraph->findChildNodes($node->aggregateId, FindChildNodesFilter::create(nodeTypes: self::DOCUMENT_NODE_TYPE));
+
+        foreach ($children as $child) {
+            if ($child->classification->isTethered() || isset($listed[$child->aggregateId->value])) {
+                continue;
+            }
+
+            $contentRepository->handle(RemoveNodeAggregate::create(
+                workspaceName: $workspace,
+                nodeAggregateId: $child->aggregateId,
+                coveredDimensionSpacePoint: $dimensionSpacePoint,
+                nodeVariantSelectionStrategy: NodeVariantSelectionStrategy::STRATEGY_ALL_SPECIALIZATIONS,
+            ));
+
+            $report->documentsRemoved++;
+            $onMessage(sprintf('Document %s: %s, removed (not in the file, below a crm:prune document)', $child->aggregateId->value, $child->nodeTypeName->value));
         }
     }
 

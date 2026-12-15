@@ -17,6 +17,7 @@ final class ImportReport
     public int $pagesVisited = 0;
     public int $nodesReconciled = 0;
     public int $documentsCreated = 0;
+    public int $documentsRemoved = 0;
     public int $variantsCreated = 0;
     public int $referencesSet = 0;
     public int $sitesCreated = 0;

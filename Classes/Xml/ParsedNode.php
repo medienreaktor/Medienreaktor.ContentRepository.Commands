@@ -17,7 +17,8 @@ namespace Medienreaktor\ContentRepository\Commands\Xml;
  * aggregate ids it points at, in order; an empty list clears the reference.
  *
  * $hidden is crm:hidden: whether the node is disabled ("hidden" in the Neos UI) in the file's
- * dimension space point and its specializations.
+ * dimension space point and its specializations. $prune is crm:prune on a document: its child
+ * documents are exactly the ones the file lists, any other is removed.
  *
  * $line is the line the element starts on, so that a failure names a place in the file rather than
  * a position in a tree the author cannot see.
@@ -38,6 +39,7 @@ final readonly class ParsedNode
         public ?string $nodeAggregateId = null,
         public array $references = [],
         public bool $hidden = false,
+        public bool $prune = false,
     ) {
     }
 }

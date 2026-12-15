@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `crm:hidden="true"` on a node hides it (the Neos UI's "hide") in the file's dimension space point
   and its specializations. Like properties, it is part of what the file says: a matched node without
   it is shown again. The `cr:importxml` summary reports hidden and shown nodes.
+- `crm:prune="true"` on a document removes its child documents that the file does not list, in the
+  file's dimension space point and its specializations. Documents are otherwise left alone.
 
 ## [0.9.0] - 2026-12-02
 

@@ -57,6 +57,16 @@
         </xs:annotation>
     </xs:attribute>
     <!--
+      On a document: its child documents are exactly the ones the file lists, any other is removed
+      in the file's dimension space point and its specializations. Generated node type schemas
+      reference this.
+    -->
+    <xs:attribute name="prune" type="xs:boolean">
+        <xs:annotation>
+            <xs:documentation>Remove the child documents the file does not list: "true" or "false" (the default).</xs:documentation>
+        </xs:annotation>
+    </xs:attribute>
+    <!--
       A reference of the node it sits in, with its targets by node aggregate id. Applied once the
       whole tree exists, so a target may be written further down. An empty nodes list clears it.
       Generated node type schemas allow it in every node element.

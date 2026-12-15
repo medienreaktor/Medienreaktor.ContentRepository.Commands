@@ -524,6 +524,24 @@ final class ManifestXmlParserTest extends TestCase
         self::assertFalse($child->children[1]->hidden);
     }
 
+    public function testCrmPruneIsReadOffANode(): void
+    {
+        $manifest = $this->parser->parse($this->manifest('<Acme.Site:Document.Page crm:id="blog" crm:prune="true" title="Blog"/>'));
+
+        $page = $manifest->site?->pages[0];
+
+        self::assertNotNull($page);
+        self::assertTrue($page->document->children[0]->prune);
+        self::assertFalse($page->document->prune);
+    }
+
+    public function testCrmPruneTakesOnlyTrueOrFalse(): void
+    {
+        $this->expectExceptionCode(1796500032);
+
+        $this->parser->parse($this->manifest('<Acme.Site:Document.Page crm:id="blog" crm:prune="1" title="Blog"/>'));
+    }
+
     public function testCrmHiddenTakesOnlyTrueOrFalse(): void
     {
         $this->expectExceptionCode(1796500030);

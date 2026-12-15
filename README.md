@@ -338,6 +338,19 @@ A document element inside a document is a child document. It is found by its `cr
 
 It works like a property: a matched node the file does not mark hidden is shown again, so the next import undoes an editor's "show". Only the node's own tag counts; a node hidden because an ancestor is stays hidden.
 
+#### Pruning documents
+
+A document the file does not mention is left alone, because pages are where editors work. Where the file does know them all — the posts of an exported blog, say — `crm:prune="true"` on the parent says so, and every child document it does not list is removed:
+
+```xml
+<Acme.Blog:Document.Blog crm:id="blog" crm:prune="true" title="Blog">
+  <Acme.Blog:Document.Article crm:id="post-2794" title="Water"/>
+  <Acme.Blog:Document.Article crm:id="post-2795" title="Power"/>
+</Acme.Blog:Document.Blog>
+```
+
+Without it, a post dropped from the source, or filed elsewhere, would leave its old document standing, with its path in the way of the new one. The removal reaches the file's dimension space point and its specializations, as content removal does, and it is a hard removal. It counts only the direct children; give crm:prune to each level that should be pruned.
+
 #### References
 
 `<crm:reference>` inside a node sets one reference, its targets separated by whitespace, in order. A target is a node aggregate id or the URL of a document:
