@@ -13,9 +13,14 @@
   },
   "require-dev": {
     "neos/contentgraph-doctrinedbaladapter": "^9.0",
+    "neos/redirecthandler": "^6.0",
+    "neos/redirecthandler-databasestorage": "^6.0",
     "phpunit/phpunit": "^11.5 || ^13.0",
     "phpstan/phpstan": "^2.2",
     "squizlabs/php_codesniffer": "^4.0"
+  },
+  "suggest": {
+    "neos/redirecthandler": "Writes the <crm:redirect>s of a manifest; needs a storage such as neos/redirecthandler-databasestorage."
   },
   "autoload": {
     "psr-4": {

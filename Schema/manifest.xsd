@@ -206,10 +206,73 @@
       One site per manifest, because the importer handles one. Several would mean resolving a content
       repository and a dimension per site; widen this when the importer widens, not before.
     -->
+    <!--
+      The site's old URL paths and what they lead to now. Written into the redirect handler
+      (neos/redirecthandler) for the site's primary domain once the pages are imported. A path the
+      site answers itself is left out, so a redirect never hides a page.
+    -->
+    <xs:element name="redirects">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element ref="crm:redirect" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="redirect">
+        <xs:annotation>
+            <xs:documentation>An old path and exactly one target: "node", "asset" or "url".</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:attribute name="from" use="required">
+                <xs:annotation>
+                    <xs:documentation>The old URL path, starting with "/". Slashes at either end do not count.</xs:documentation>
+                </xs:annotation>
+                <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                        <xs:pattern value="/.*"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="node" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>A document by node aggregate id, at its URL in the file's dimension space point.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="format" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>The format of a "node" target's URL, "xml" for a feed, say.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="asset" type="xs:NCName">
+                <xs:annotation>
+                    <xs:documentation>An asset of this file by its id, at its public URL.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="url" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>A URL as it is: absolute, or a path of the site.</xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="status" default="301">
+                <xs:simpleType>
+                    <xs:restriction base="xs:integer">
+                        <xs:enumeration value="301"/>
+                        <xs:enumeration value="302"/>
+                        <xs:enumeration value="303"/>
+                        <xs:enumeration value="307"/>
+                        <xs:enumeration value="308"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:attribute>
+        </xs:complexType>
+    </xs:element>
+
     <xs:element name="site">
         <xs:complexType>
             <xs:sequence>
                 <xs:element ref="crm:page" maxOccurs="unbounded"/>
+                <xs:element ref="crm:redirects" minOccurs="0"/>
             </xs:sequence>
             <xs:attribute name="name" type="xs:string" use="required">
                 <xs:annotation>

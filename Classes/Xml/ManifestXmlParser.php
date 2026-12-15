@@ -266,11 +266,26 @@ final class ManifestXmlParser
         }
 
         $pages = [];
+        $redirects = [];
+        $redirectsLine = null;
 
         foreach (self::elementChildrenOf($site) as $child) {
+            if ($child->namespaceURI === self::MANIFEST_NAMESPACE && $child->localName === 'redirects') {
+                if ($redirectsLine !== null) {
+                    throw new \RuntimeException(
+                        sprintf('Line %d: <site> takes one <redirects> block, and there is already one on line %d.', $child->getLineNo(), $redirectsLine),
+                        1796500040
+                    );
+                }
+
+                $redirectsLine = $child->getLineNo();
+                $redirects = $this->parseRedirects($child);
+                continue;
+            }
+
             if ($child->namespaceURI !== self::MANIFEST_NAMESPACE || $child->localName !== 'page') {
                 throw new \RuntimeException(
-                    sprintf('Line %d: <site> takes <page> children, got <%s>.', $child->getLineNo(), $child->nodeName),
+                    sprintf('Line %d: <site> takes <page> children and one <redirects>, got <%s>.', $child->getLineNo(), $child->nodeName),
                     1787097643
                 );
             }
@@ -315,7 +330,86 @@ final class ManifestXmlParser
             $optional('nodeType'),
             $optional('package'),
             $optional('title'),
+            $redirects,
         );
+    }
+
+    /**
+     * @return array<int,ParsedRedirect>
+     */
+    private function parseRedirects(\DOMElement $redirects): array
+    {
+        $parsed = [];
+        $seen = [];
+
+        foreach (self::elementChildrenOf($redirects) as $child) {
+            if ($child->namespaceURI !== self::MANIFEST_NAMESPACE || $child->localName !== 'redirect') {
+                throw new \RuntimeException(
+                    sprintf('Line %d: <redirects> takes <redirect> children, got <%s>.', $child->getLineNo(), $child->nodeName),
+                    1796500041
+                );
+            }
+
+            self::requireNoElementChildren($child);
+            $line = $child->getLineNo();
+            $from = $child->getAttribute('from');
+
+            if (!str_starts_with($from, '/')) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: a <redirect> needs a "from" path starting with "/", got "%s".', $line, $from),
+                    1796500042
+                );
+            }
+
+            // The redirect handler matches paths without their slashes at either end, so "/a/" and
+            // "/a" are one source, and the second would silently replace the first.
+            $key = trim($from, '/');
+
+            if (isset($seen[$key])) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: "%s" is already redirected on line %d.', $line, $from, $seen[$key]),
+                    1796500043
+                );
+            }
+
+            $seen[$key] = $line;
+            $targets = array_filter([
+                ParsedRedirect::NODE => $child->getAttribute('node'),
+                ParsedRedirect::ASSET => $child->getAttribute('asset'),
+                ParsedRedirect::URL => $child->getAttribute('url'),
+            ], static fn (string $value): bool => $value !== '');
+
+            if (count($targets) !== 1) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: a <redirect> needs exactly one target: "node", "asset" or "url".', $line),
+                    1796500044
+                );
+            }
+
+            $kind = (string)array_key_first($targets);
+            $target = (string)reset($targets);
+            $format = $child->getAttribute('format') === '' ? null : $child->getAttribute('format');
+
+            if ($format !== null && $kind !== ParsedRedirect::NODE) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: "format" is for a "node" target.', $line),
+                    1796500045
+                );
+            }
+
+            $status = $child->getAttribute('status') === '' ? 301 : (int)$child->getAttribute('status');
+
+            if (!in_array($status, [301, 302, 303, 307, 308], true)) {
+                throw new \RuntimeException(
+                    sprintf('Line %d: "status" is a redirect status (301, 302, 303, 307 or 308), got "%s".', $line, $child->getAttribute('status')),
+                    1796500046
+                );
+            }
+
+            $parsed[] = new ParsedRedirect($from, $kind, $target, $format, $status, $line);
+        }
+
+        return $parsed;
     }
 
     private function parsePage(\DOMElement $page): ParsedPage
@@ -466,7 +560,7 @@ final class ManifestXmlParser
     {
         if (self::elementChildrenOf($element) !== [] || trim($element->textContent) !== '') {
             throw new \RuntimeException(
-                sprintf('Line %d: a <reference> names its targets in the "nodes" attribute and holds nothing.', $element->getLineNo()),
+                sprintf('Line %d: a <%s> says everything in its attributes and holds nothing.', $element->getLineNo(), $element->localName),
                 1796400003
             );
         }

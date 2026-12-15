@@ -353,6 +353,13 @@ final class CrCommandController extends CommandController
                 $this->outputMessage('<success>Removed %d document(s) the file no longer lists (crm:prune).</success>', [$report->documentsRemoved]);
             }
 
+            if ($report->redirectsAdded + $report->redirectsUpdated + $report->redirectsUnchanged + $report->redirectsSkipped > 0) {
+                $this->outputMessage(
+                    '<success>Redirects: %d added, %d updated, %d unchanged, %d left out.</success>',
+                    [$report->redirectsAdded, $report->redirectsUpdated, $report->redirectsUnchanged, $report->redirectsSkipped]
+                );
+            }
+
             if ($report->nodesHidden > 0 || $report->nodesShown > 0) {
                 $this->outputMessage('<success>Hid %d node(s), showed %d.</success>', [$report->nodesHidden, $report->nodesShown]);
             }

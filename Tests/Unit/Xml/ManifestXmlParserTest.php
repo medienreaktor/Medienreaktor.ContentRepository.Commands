@@ -649,6 +649,53 @@ final class ManifestXmlParserTest extends TestCase
         self::assertSame(['parent' => ['/', '/en/about', 'https://example.com/imprint', 'post-1']], $teaser->references);
     }
 
+    public function testRedirectsAreReadOffTheSite(): void
+    {
+        $manifest = $this->parser->parse($this->wrap(
+            '<crm:site name="blog"><crm:page path="/"><Acme.Site:Document.Page.Homepage/></crm:page>
+               <crm:redirects>
+                 <crm:redirect from="/old/" node="post-1"/>
+                 <crm:redirect from="/old/feed/" node="feed" format="xml" status="302"/>
+                 <crm:redirect from="/a.pdf" asset="file-a"/>
+                 <crm:redirect from="/imprint" url="https://example.com/imprint"/>
+               </crm:redirects>
+             </crm:site>'
+        ));
+
+        $redirects = $manifest->site->redirects ?? [];
+
+        self::assertCount(4, $redirects);
+        self::assertSame(['/old/', 'node', 'post-1', null, 301], [$redirects[0]->from, $redirects[0]->kind, $redirects[0]->target, $redirects[0]->format, $redirects[0]->status]);
+        self::assertSame(['node', 'xml', 302], [$redirects[1]->kind, $redirects[1]->format, $redirects[1]->status]);
+        self::assertSame(['asset', 'file-a'], [$redirects[2]->kind, $redirects[2]->target]);
+        self::assertSame(['url', 'https://example.com/imprint'], [$redirects[3]->kind, $redirects[3]->target]);
+    }
+
+    /**
+     * @return array<string,array{string,int}>
+     */
+    public static function invalidRedirects(): array
+    {
+        return [
+            'no target' => ['<crm:redirect from="/a"/>', 1796500044],
+            'two targets' => ['<crm:redirect from="/a" node="x" url="/b"/>', 1796500044],
+            'relative source' => ['<crm:redirect from="a" node="x"/>', 1796500042],
+            'source twice' => ['<crm:redirect from="/a/" node="x"/><crm:redirect from="/a" node="y"/>', 1796500043],
+            'format on a url' => ['<crm:redirect from="/a" url="/b" format="xml"/>', 1796500045],
+            'not a redirect status' => ['<crm:redirect from="/a" node="x" status="200"/>', 1796500046],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidRedirects')]
+    public function testAnInvalidRedirectIsAnError(string $redirects, int $code): void
+    {
+        $this->expectExceptionCode($code);
+
+        $this->parser->parse($this->wrap(
+            '<crm:site name="blog"><crm:page path="/"><Acme.Site:Document.Page.Homepage/></crm:page><crm:redirects>' . $redirects . '</crm:redirects></crm:site>'
+        ));
+    }
+
     private function manifest(string $content, string $assets = ''): string
     {
         return $this->wrap(

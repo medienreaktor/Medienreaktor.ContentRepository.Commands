@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is shown again. The `cr:importxml` summary reports hidden and shown nodes.
 - `crm:prune="true"` on a document removes its child documents that the file does not list, in the
   file's dimension space point and its specializations. Documents are otherwise left alone.
+- `<crm:redirects>` in a site: old URL paths and what they lead to now, a document by id (with an
+  optional format), an asset of the file, or a URL. Written into `neos/redirecthandler` (suggested,
+  not required) for the site's primary domain once the pages are imported; a path the site answers
+  itself is left out.
 - `collection` on `<crm:assets>` puts the imported assets into the media library collection of that
   title, created if there is none.
 

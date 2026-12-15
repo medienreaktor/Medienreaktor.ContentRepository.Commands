@@ -24,6 +24,10 @@ final class ImportReport
     public int $domainsAdded = 0;
     public int $nodesHidden = 0;
     public int $nodesShown = 0;
+    public int $redirectsAdded = 0;
+    public int $redirectsUpdated = 0;
+    public int $redirectsUnchanged = 0;
+    public int $redirectsSkipped = 0;
 
     /**
      * Things the file asked for that were skipped rather than done.

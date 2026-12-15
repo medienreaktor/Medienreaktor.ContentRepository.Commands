@@ -76,6 +76,8 @@ use Neos\Neos\Domain\Model\Site;
  * - **crm:hidden is part of what the file says.** A node marked hidden is disabled for the file's
  *   dimension space point and its specializations, as the Neos UI's "hide" does; a matched node
  *   the file does not mark is shown again.
+ * - **Redirects come after everything else** ({@see RedirectWriter}), because their targets are
+ *   the URLs of what the import just wrote.
  * - **References are set last**, once every node the file creates exists, so a node may point at
  *   one written further down.
  *
@@ -120,6 +122,7 @@ final class XmlManifestImporter
         private readonly PropertyStringConverter $propertyStringConverter,
         private readonly SiteResolver $siteResolver,
         private readonly UrlResolver $urlResolver,
+        private readonly RedirectWriter $redirectWriter,
     ) {
     }
 
@@ -213,6 +216,19 @@ final class XmlManifestImporter
         if (!$dryRun) {
             $this->applyReferences($contentRepository, $workspace, $origin, $report);
         }
+
+        $this->redirectWriter->write(
+            $site->redirects,
+            $this->currentSite,
+            $contentRepository->id,
+            $dimensionSpacePoint,
+            $workspace,
+            $assets,
+            $declaredAssetIds,
+            $onMessage,
+            $report,
+            $dryRun,
+        );
 
         return $report;
     }

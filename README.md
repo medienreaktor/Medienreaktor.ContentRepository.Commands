@@ -351,6 +351,28 @@ A document the file does not mention is left alone, because pages are where edit
 
 Without it, a post dropped from the source, or filed elsewhere, would leave its old document standing, with its path in the way of the new one. The removal reaches the file's dimension space point and its specializations, as content removal does, and it is a hard removal. It counts only the direct children; give crm:prune to each level that should be pruned.
 
+#### Redirects
+
+A site moving into Neos leaves old URLs behind. `<crm:redirects>` after the pages lists them, each with exactly one target, so the file never has to know what URL anything gets on the server it is imported on:
+
+```xml
+<crm:site name="blog" domain="https://blog.example.com" dimension="language=de">
+  <crm:page path="/">…</crm:page>
+  <crm:redirects>
+    <crm:redirect from="/2024/05/water/" node="post-2794"/>
+    <crm:redirect from="/category/advice/feed/" node="feed-advice" format="xml"/>
+    <crm:redirect from="/wp-content/uploads/2024/05/price-list.pdf" asset="price-list"/>
+    <crm:redirect from="/imprint/" url="https://www.example.com/imprint" status="301"/>
+  </crm:redirects>
+</crm:site>
+```
+
+- `node` is a document, at the URL Neos builds for it in the file's dimension space point; `format` asks for another format of it. `asset` is an asset of the file, at its public URL. `url` is taken as it is. `status` defaults to 301.
+- They are written into the redirect handler once the pages are imported, for the site's primary domain. That needs `neos/redirecthandler` with a storage, which this package only suggests.
+- A path the site answers with one of its documents is left out, because the redirect would hide the page; so is a redirect leading to itself.
+- A target without a URL — a document that is not there, or hidden — is a warning, and the other redirects are still written.
+- Redirects are added and updated, never removed: the redirect handler also holds editors' redirects, and it cannot tell them from an earlier import's. They are written only for an import into `live`, since they apply to the website.
+
 #### References
 
 `<crm:reference>` inside a node sets one reference, its targets separated by whitespace, in order. A target is a node aggregate id or the URL of a document:
