@@ -34,6 +34,7 @@ use Neos\ContentRepository\Core\NodeType\TetheredNodeTypeDefinition;
 use Neos\ContentRepository\Core\Projection\ContentGraph\AbsoluteNodePath;
 use Neos\ContentRepository\Core\Projection\ContentGraph\ContentSubgraphInterface;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Filter\FindChildNodesFilter;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Filter\FindReferencesFilter;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\Projection\ContentGraph\VisibilityConstraints;
 use Neos\ContentRepository\Core\SharedModel\ContentRepository\ContentRepositoryId;
@@ -45,6 +46,8 @@ use Neos\ContentRepository\Core\SharedModel\Node\ReferenceName;
 use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\ContentRepositoryRegistry\ContentRepositoryRegistry;
 use Neos\Flow\Annotations as Flow;
+use Neos\Flow\Configuration\ConfigurationManager;
+use Neos\Flow\Persistence\PersistenceManagerInterface;
 use Neos\Media\Domain\Model\AssetInterface;
 use Neos\Neos\Domain\Model\Site;
 
@@ -64,10 +67,15 @@ use Neos\Neos\Domain\Model\Site;
  *   id is what other content links to, so it has to survive a rebuild. A document the file does not
  *   mention is left alone: pages are where editors work, and a file that removed what it did not
  *   know about would take their pages with it.
- * - **Content is rebuilt.** The children of every container the file describes are removed and
- *   written again in document order, because a seed that appended would double its content on the
- *   second run and one that merged would need identity the file does not carry. Editor changes under
- *   a seeded collection are therefore lost on import, which is the trade a seed makes.
+ * - **Content ends up as the file describes it, and only what differs is written.** The children
+ *   of every container the file describes are compared with the file position by position: a node
+ *   that already is what the file says -- same type, same crm:id if it has one, same properties,
+ *   hidden or not -- stays as it is, and one that differs is replaced where it stands. When the
+ *   number of children differs, the container is rebuilt: removed and written again in document
+ *   order, because a seed that appended would double its content on the second run and one that
+ *   merged would need identity the file does not carry. Editor changes under a seeded collection
+ *   are therefore lost on import, which is the trade a seed makes; an import of an unchanged file
+ *   writes nothing, so that a re-run does not touch every page it describes.
  * - **The file speaks for its dimension and what inherits from it.** A document it reaches only
  *   through fallback gets a variant of its own first, so that its properties are written there and
  *   not into the dimension it falls back to. Content is removed for the file's dimension space point
@@ -116,6 +124,8 @@ final class XmlManifestImporter
     /** The site being imported into, which a reference written as a relative URL points into. */
     private ?Site $currentSite = null;
 
+    private ?PropertyValueComparison $comparison = null;
+
     public function __construct(
         private readonly ContentRepositoryRegistry $contentRepositoryRegistry,
         private readonly AssetImporter $assetImporter,
@@ -123,7 +133,51 @@ final class XmlManifestImporter
         private readonly SiteResolver $siteResolver,
         private readonly UrlResolver $urlResolver,
         private readonly RedirectWriter $redirectWriter,
+        private readonly PersistenceManagerInterface $persistenceManager,
+        private readonly ConfigurationManager $configurationManager,
     ) {
+    }
+
+    /**
+     * The properties of a node type that other code computes (setting import.derivedProperties),
+     * including those configured for the types it inherits from.
+     *
+     * @return array<string,true>
+     */
+    private function derivedPropertiesOf(NodeType $nodeType): array
+    {
+        $configured = $this->configurationManager->getConfiguration(
+            ConfigurationManager::CONFIGURATION_TYPE_SETTINGS,
+            'Medienreaktor.ContentRepository.Commands.import.derivedProperties'
+        );
+        $derived = [];
+
+        foreach (is_array($configured) ? $configured : [] as $nodeTypeName => $propertyNames) {
+            if (!is_array($propertyNames) || !$nodeType->isOfType((string)$nodeTypeName)) {
+                continue;
+            }
+
+            foreach ($propertyNames as $propertyName) {
+                $derived[(string)$propertyName] = true;
+            }
+        }
+
+        return $derived;
+    }
+
+    private function comparison(): PropertyValueComparison
+    {
+        return $this->comparison ??= new PropertyValueComparison(
+            function (object $object): ?string {
+                try {
+                    $identifier = $this->persistenceManager->getIdentifierByObject($object);
+                } catch (\Throwable) {
+                    return null;
+                }
+
+                return is_string($identifier) && $identifier !== '' ? $identifier : null;
+            }
+        );
     }
 
     /**
@@ -431,11 +485,7 @@ final class XmlManifestImporter
                 $addressed[$collection->name->value] = true;
             }
 
-            $this->removeChildrenOf($container, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $report);
-
-            foreach ($content as $child) {
-                $this->create($child, $container, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
-            }
+            $this->upsertContent($content, $container, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
         } elseif ($nodeType->isOfType(self::CONTENT_COLLECTION_NODE_TYPE)) {
             // The node is a collection and the file gives it nothing, so it holds nothing.
             $this->removeChildrenOf($node, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $report);
@@ -476,10 +526,201 @@ final class XmlManifestImporter
     }
 
     /**
+     * Makes the content children of a container what the file lists, writing only what differs.
+     *
+     * Compared by position, because content carries no identity the file could match it by but its
+     * place (and a crm:id, where it has one). A child that already is what the file says is kept
+     * and its own children are compared in turn; one that differs is replaced where it stands. When
+     * children were added or taken out, the ones before and after the change that are as described
+     * stay, and everything between is written again: telling an insertion from a change in there
+     * would be guesswork. A crm:id that moved to another position has the container rebuilt.
+     *
+     * @param array<int,ParsedNode> $content
+     * @param array<string,AssetInterface> $assets
+     * @param array<string,int> $declaredAssetIds
+     */
+    private function upsertContent(
+        array $content,
+        Node $container,
+        ContentRepository $contentRepository,
+        ContentSubgraphInterface $subgraph,
+        WorkspaceName $workspace,
+        OriginDimensionSpacePoint $origin,
+        DimensionSpacePoint $dimensionSpacePoint,
+        array $assets,
+        array $declaredAssetIds,
+        \Closure $onMessage,
+        ImportReport $report,
+    ): void {
+        $existing = [];
+
+        foreach ($subgraph->findChildNodes($container->aggregateId, FindChildNodesFilter::create()) as $child) {
+            if (!$child->classification->isTethered()) {
+                $existing[] = $child;
+            }
+        }
+
+        $content = array_values($content);
+        $keep = function (ParsedNode $child, Node $node) use ($contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report): void {
+            $report->nodesKept++;
+            $this->reconcileHidden($child, $node, $contentRepository, $workspace, $dimensionSpacePoint, $report);
+            $this->pendingReferences[] = ['nodeAggregateId' => $node->aggregateId, 'parsed' => $child, 'matched' => true];
+            $this->importChildren($child, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+        };
+
+        if (self::idsMoved($content, $existing)) {
+            $this->removeChildrenOf($container, $subgraph, $contentRepository, $workspace, $dimensionSpacePoint, $report);
+
+            foreach ($content as $child) {
+                $this->create($child, $container, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+            }
+
+            return;
+        }
+
+        if (count($existing) === count($content)) {
+            foreach ($content as $position => $child) {
+                $node = $existing[$position];
+
+                if ($this->isAsDescribed($child, $node, $contentRepository, $origin, $assets, $declaredAssetIds, $report)) {
+                    $keep($child, $node);
+
+                    continue;
+                }
+
+                // Removed first, so that a crm:id it holds is free for its replacement, which goes
+                // in before the next child -- not yet touched, so still where it was.
+                $this->removeNode($node, $contentRepository, $workspace, $dimensionSpacePoint, $report);
+                $this->create($child, $container, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report, ($existing[$position + 1] ?? null)?->aggregateId);
+            }
+
+            return;
+        }
+
+        // Something was added or taken out. The children before and after it that are as the file
+        // describes stay; what lies between is written again.
+        $shorter = min(count($existing), count($content));
+        $prefix = 0;
+
+        while ($prefix < $shorter && $this->isAsDescribed($content[$prefix], $existing[$prefix], $contentRepository, $origin, $assets, $declaredAssetIds, $report)) {
+            $prefix++;
+        }
+
+        $suffix = 0;
+
+        while (
+            $suffix < $shorter - $prefix
+            && $this->isAsDescribed($content[count($content) - 1 - $suffix], $existing[count($existing) - 1 - $suffix], $contentRepository, $origin, $assets, $declaredAssetIds, $report)
+        ) {
+            $suffix++;
+        }
+
+        for ($position = 0; $position < $prefix; $position++) {
+            $keep($content[$position], $existing[$position]);
+        }
+
+        for ($position = $prefix; $position < count($existing) - $suffix; $position++) {
+            $this->removeNode($existing[$position], $contentRepository, $workspace, $dimensionSpacePoint, $report);
+        }
+
+        $before = ($existing[count($existing) - $suffix] ?? null)?->aggregateId;
+
+        for ($position = $prefix; $position < count($content) - $suffix; $position++) {
+            $this->create($content[$position], $container, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report, $before);
+        }
+
+        for ($offset = 0; $offset < $suffix; $offset++) {
+            $keep($content[count($content) - $suffix + $offset], $existing[count($existing) - $suffix + $offset]);
+        }
+    }
+
+    /**
+     * Whether a crm:id the file gives is held by a child at another position: replacing in place
+     * would then create a node under an id that is still taken.
+     *
+     * @param array<int,ParsedNode> $content
+     * @param array<int,Node> $existing
+     */
+    private static function idsMoved(array $content, array $existing): bool
+    {
+        $positions = [];
+
+        foreach ($existing as $position => $node) {
+            $positions[$node->aggregateId->value] = $position;
+        }
+
+        foreach ($content as $position => $child) {
+            if ($child->nodeAggregateId !== null && ($positions[$child->nodeAggregateId] ?? $position) !== $position) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a content node already is what the file describes, as far as the node itself goes:
+     * its node type, its crm:id if the file gives one, the dimension it originates in, and every
+     * property -- the file's values over the node type's defaults, as creating
+     * it would set them. References are not part of it; they are brought to the file's for every
+     * node written once the tree exists, and whether it is hidden is set on the node that is kept.
+     *
+     * @param array<string,AssetInterface> $assets
+     * @param array<string,int> $declaredAssetIds
+     */
+    private function isAsDescribed(
+        ParsedNode $parsed,
+        Node $node,
+        ContentRepository $contentRepository,
+        OriginDimensionSpacePoint $origin,
+        array $assets,
+        array $declaredAssetIds,
+        ImportReport $report,
+    ): bool {
+        if ($node->nodeTypeName->value !== $parsed->nodeTypeName || !$node->originDimensionSpacePoint->equals($origin)) {
+            return false;
+        }
+
+        $nodeAggregateId = self::nodeAggregateIdOf($parsed);
+
+        if ($nodeAggregateId !== null && !$nodeAggregateId->equals($node->aggregateId)) {
+            return false;
+        }
+
+        // Its own tags only: one inherited from a hidden ancestor is the ancestor's. Hiding is
+        // reconciled on the kept node; any other tag it carries itself, a soft removal say, is not
+        // something a created node would have.
+        if ($node->tags->withoutInherited()->without(SubtreeTag::disabled())->count() > 0) {
+            return false;
+        }
+
+        $nodeType = self::requireNodeType($contentRepository, $node->nodeTypeName, $parsed->line);
+        $expected = array_merge(
+            $nodeType->getDefaultValuesForProperties(),
+            $this->propertyValuesOf($parsed, $nodeType, $assets, $declaredAssetIds, false, $report),
+        );
+        $actual = iterator_to_array($node->properties);
+        $derived = $this->derivedPropertiesOf($nodeType);
+
+        foreach (array_keys($expected + $actual) as $propertyName) {
+            if (isset($derived[$propertyName])) {
+                continue;
+            }
+
+            if (!$this->comparison()->equals($actual[$propertyName] ?? null, $expected[$propertyName] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Creates one node and, recursively, everything beneath it.
      *
      * @param array<string,AssetInterface> $assets
      * @param array<string,int> $declaredAssetIds
+     * @param NodeAggregateId|null $succeedingSibling the child it goes in before, null for last
      */
     private function create(
         ParsedNode $parsed,
@@ -493,6 +734,7 @@ final class XmlManifestImporter
         array $declaredAssetIds,
         \Closure $onMessage,
         ImportReport $report,
+        ?NodeAggregateId $succeedingSibling = null,
     ): void {
         $nodeTypeName = NodeTypeName::fromString($parsed->nodeTypeName);
         $nodeType = self::requireNodeType($contentRepository, $nodeTypeName, $parsed->line);
@@ -508,6 +750,7 @@ final class XmlManifestImporter
                 nodeTypeName: $nodeTypeName,
                 originDimensionSpacePoint: $origin,
                 parentNodeAggregateId: $parent->aggregateId,
+                succeedingSiblingNodeAggregateId: $succeedingSibling,
                 initialPropertyValues: $propertyValues,
             ));
         } catch (\Exception $exception) {
@@ -703,18 +946,28 @@ final class XmlManifestImporter
                 continue;
             }
 
-            $contentRepository->handle(RemoveNodeAggregate::create(
-                workspaceName: $workspace,
-                nodeAggregateId: $child->aggregateId,
-                coveredDimensionSpacePoint: $dimensionSpacePoint,
-                // The file's dimension and what inherits from it. A peer variant, say a separate
-                // translation, is not the file's to remove, and neither is the generalization a
-                // specialization falls back to.
-                nodeVariantSelectionStrategy: NodeVariantSelectionStrategy::STRATEGY_ALL_SPECIALIZATIONS,
-            ));
-
-            $report->nodesRemoved++;
+            $this->removeNode($child, $contentRepository, $workspace, $dimensionSpacePoint, $report);
         }
+    }
+
+    private function removeNode(
+        Node $node,
+        ContentRepository $contentRepository,
+        WorkspaceName $workspace,
+        DimensionSpacePoint $dimensionSpacePoint,
+        ImportReport $report,
+    ): void {
+        $contentRepository->handle(RemoveNodeAggregate::create(
+            workspaceName: $workspace,
+            nodeAggregateId: $node->aggregateId,
+            coveredDimensionSpacePoint: $dimensionSpacePoint,
+            // The file's dimension and what inherits from it. A peer variant, say a separate
+            // translation, is not the file's to remove, and neither is the generalization a
+            // specialization falls back to.
+            nodeVariantSelectionStrategy: NodeVariantSelectionStrategy::STRATEGY_ALL_SPECIALIZATIONS,
+        ));
+
+        $report->nodesRemoved++;
     }
 
     /**
@@ -852,9 +1105,11 @@ final class XmlManifestImporter
      * would leave the rest behind: drop a property from the XML and it would still be set, so the
      * same file would mean different things on two instances.
      *
-     * So the whole property set is written: what the file gives, and an explicit unset for every
+     * So the whole property set is brought to the file: what the file gives, and an unset for every
      * other property the node type declares. Two instances therefore end up the same whatever they
      * held before -- a value that was set becomes unset, one that was already unset stays unset.
+     * What the node already holds is left out of the write, and a node that holds it all is not
+     * written at all.
      *
      * Node type *defaults* are deliberately not written for the properties the file leaves out. It
      * would make a matched node identical to a freshly created one, which is tempting, but it makes
@@ -889,10 +1144,24 @@ final class XmlManifestImporter
 
         $values = array_merge(
             // Declared but unmentioned: cleared, so that removing a line from the file removes it
-            // from the node.
-            array_fill_keys(array_map('strval', array_keys($declared)), null),
+            // from the node. Not what other code computes: the file does not describe that.
+            array_fill_keys(array_map('strval', array_keys(array_diff_key($declared, $this->derivedPropertiesOf($nodeType)))), null),
             $this->propertyValuesOf($parsed, $nodeType, $assets, $declaredAssetIds, false, $report),
         );
+
+        // Only what differs is written: a value the node already holds would be an event saying
+        // nothing, and every event marks its page as changed for whatever follows the graph.
+        $values = array_filter(
+            $values,
+            fn (mixed $value, string $propertyName): bool => !$this->comparison()->equals($node->getProperty($propertyName), $value),
+            ARRAY_FILTER_USE_BOTH
+        );
+
+        if ($values === []) {
+            $report->nodesUnchanged++;
+
+            return;
+        }
 
         try {
             $contentRepository->handle(SetNodeProperties::create(
@@ -1127,11 +1396,14 @@ final class XmlManifestImporter
      *
      * A created node gets the references the file names. A matched node gets its whole reference set
      * brought to what the file says, the way its properties are: a reference the file does not name
-     * is cleared, so that removing a line from the file removes it from the node.
+     * is cleared, so that removing a line from the file removes it from the node. Only the names
+     * whose targets differ from what the node holds are written.
      */
     private function applyReferences(ContentRepository $contentRepository, WorkspaceName $workspace, OriginDimensionSpacePoint $origin, ImportReport $report): void
     {
         $graph = $contentRepository->getContentGraph($workspace);
+        // As the nodes were written: every one of them, hidden or not.
+        $subgraph = $graph->getSubgraph($origin->toDimensionSpacePoint(), VisibilityConstraints::createEmpty());
 
         foreach ($this->pendingReferences as $pending) {
             $parsed = $pending['parsed'];
@@ -1145,6 +1417,7 @@ final class XmlManifestImporter
             }
 
             $references = [];
+            $held = self::referencesHeldBy($pending['nodeAggregateId'], $subgraph);
 
             foreach ($names as $name) {
                 $targets = [];
@@ -1176,9 +1449,19 @@ final class XmlManifestImporter
                     $targets[] = $targetId;
                 }
 
+                if (array_map(static fn (NodeAggregateId $target): string => $target->value, $targets) === ($held[$name] ?? [])) {
+                    $report->referencesUnchanged++;
+
+                    continue;
+                }
+
                 $references[] = $targets === []
                     ? NodeReferencesForName::createEmpty(ReferenceName::fromString($name))
                     : NodeReferencesForName::fromTargets(ReferenceName::fromString($name), NodeAggregateIds::create(...$targets));
+            }
+
+            if ($references === []) {
+                continue;
             }
 
             try {
@@ -1191,8 +1474,32 @@ final class XmlManifestImporter
                 );
             }
 
-            $report->referencesSet += count($parsed->references);
+            $report->referencesSet += count($references);
         }
+    }
+
+    /**
+     * The targets a node references, by name, in order. A reference carrying properties counts as
+     * none, so that it is written again: this format cannot express them, and leaving one would
+     * leave the node different from what the file says.
+     *
+     * @return array<string,list<string>>
+     */
+    private static function referencesHeldBy(NodeAggregateId $nodeAggregateId, ContentSubgraphInterface $subgraph): array
+    {
+        $held = [];
+
+        foreach ($subgraph->findReferences($nodeAggregateId, FindReferencesFilter::create()) as $reference) {
+            if ($reference->properties !== null && count($reference->properties) > 0) {
+                $held[$reference->name->value][] = "\0with properties";
+
+                continue;
+            }
+
+            $held[$reference->name->value][] = $reference->node->aggregateId->value;
+        }
+
+        return $held;
     }
 
     private static function validateReferenceNames(ParsedNode $parsed, NodeType $nodeType): void

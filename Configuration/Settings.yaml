@@ -1,0 +1,10 @@
+Medienreaktor:
+  ContentRepository:
+    Commands:
+      import:
+        # Properties that other code computes from a node's own, by node type name and property
+        # name: PrettyEmbed's video metadata, say, which it fetches when a video is added. A file
+        # does not describe them, so an import neither compares nor clears them.
+        #
+        #   'Vendor.Site:Content.Video': ['videoMetadata']
+        derivedProperties: {}

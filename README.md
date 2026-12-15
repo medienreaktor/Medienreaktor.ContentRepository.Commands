@@ -247,13 +247,27 @@ A QName holds at most one colon and a node type name holds exactly one, so the p
 
 **The file is the whole truth about what it describes.** Running the same file on two instances leaves them with the same tree, whatever state each was in beforehand.
 
-- **Content is rebuilt.** The children of every container the file describes are removed and written again in document order.
+- **Content ends up as described, and only what differs is written.** The children of every container the file describes are compared with the file by position. A node that already is what the file says (node type, `crm:id` if given, the dimension it originates in, every property: the file's values over the node type's defaults) stays, and its own children are compared in turn; one that differs is replaced where it stands. When children were added or taken out, the unchanged ones before and after the change stay and what lies between is written again. A `crm:id` that moved to another position has the container rebuilt.
+- **Properties, references and hiding are written only where they differ.** Importing an unchanged file writes no events at all, so it marks no page as changed for whatever follows the event stream: search indexing, content audits, caches.
 - **A collection the file says nothing about is emptied.**
 - **A matched node's properties are brought to exactly what the file gives them.** Drop a property from the XML and it is unset on the next import.
 - **A document named by a page path is matched, never created.** Its properties are still written, which is how a site's own settings get seeded. The import fails if the node type does not match what the file says, before anything is removed.
 - **Tethered nodes are never removed.** Their content is reconciled like anything else.
 
 **An editor's changes under a seeded page are lost.** Do not point this at a site being worked on.
+
+**Properties other code computes** -- a video's metadata that a package fetches when the video is added, say -- are not described by a file, so an import neither compares nor clears them. Name them per node type (a mixin works too):
+
+```yaml
+Medienreaktor:
+  ContentRepository:
+    Commands:
+      import:
+        derivedProperties:
+          'Jonnitto.PrettyEmbedHelper:Mixin.Metadata': ['prettyembedMetadata', 'prettyembedMetadataThumbnail']
+```
+
+Without that, a node holding such a property never equals its description and is replaced on every import.
 
 One asymmetry: a node the import **creates** starts from its node type's defaults; a node it only **matches** starts from nothing, so the file's properties are written and every other declared property is unset. Either way the outcome follows from the file rather than from what came before.
 
@@ -326,7 +340,7 @@ A document element inside a document is a child document. It is found by its `cr
 - **A document is never moved.** One that sits under a different parent than the file says is an error, because the file is then most likely pointing at the wrong node.
 - The import fails if a matched document has a different node type than the file says.
 
-`crm:id` may sit on content too; content is rebuilt, so the id is free again by the time it is created.
+`crm:id` may sit on content too. A node that is replaced is removed first, so its id is free again by the time its replacement is created.
 
 #### Hidden nodes
 

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `cr:importxml` writes only what differs from the file. Content that already is what the file
+  describes stays: it is compared by position, a differing node is replaced where it stands, and
+  an insertion or removal rewrites only what lies between the unchanged children before and after
+  it. Properties, references and hiding of matched nodes are written only where they differ.
+  Importing an unchanged file writes no events, so it no longer marks every page it describes as
+  changed for search indexing, content audits and caches. The summary reports kept nodes and
+  unchanged properties and references.
+
+### Added
+
+- Setting `Medienreaktor.ContentRepository.Commands.import.derivedProperties`: properties other code
+  computes, per node type, which an import neither compares nor clears.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

@@ -16,10 +16,15 @@ final class ImportReport
     public int $nodesCreated = 0;
     public int $pagesVisited = 0;
     public int $nodesReconciled = 0;
+    /** Matched nodes whose properties already were what the file says. */
+    public int $nodesUnchanged = 0;
+    /** Content nodes that already were what the file describes and were left as they are. */
+    public int $nodesKept = 0;
     public int $documentsCreated = 0;
     public int $documentsRemoved = 0;
     public int $variantsCreated = 0;
     public int $referencesSet = 0;
+    public int $referencesUnchanged = 0;
     public int $sitesCreated = 0;
     public int $domainsAdded = 0;
     public int $nodesHidden = 0;
