@@ -402,6 +402,8 @@ An asset already in the media library is named by its `identifier` instead of an
 <crm:asset id="hero" identifier="8149ca7a-71da-4ff3-886e-dc0bd14fc3c2"/>
 ```
 
+`<crm:assets collection="Blog">` puts the assets the file imports into the media library collection of that title, created if there is none, so an import does not scatter a hundred files among the editors' own. Reused assets join it too; assets named by `identifier` stay where they are.
+
 #### `--dry-run`
 
 A dry run walks the whole tree, resolving every node type and property against the node types, checking that each asset reference is declared and each asset file is there, and writes nothing. It reports no removal count.

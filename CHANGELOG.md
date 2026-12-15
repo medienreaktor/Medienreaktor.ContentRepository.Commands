@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is shown again. The `cr:importxml` summary reports hidden and shown nodes.
 - `crm:prune="true"` on a document removes its child documents that the file does not list, in the
   file's dimension space point and its specializations. Documents are otherwise left alone.
+- `collection` on `<crm:assets>` puts the imported assets into the media library collection of that
+  title, created if there is none.
 
 ## [0.9.0] - 2026-12-02
 

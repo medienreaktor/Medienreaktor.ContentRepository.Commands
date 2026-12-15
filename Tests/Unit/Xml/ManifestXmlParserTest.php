@@ -524,6 +524,16 @@ final class ManifestXmlParserTest extends TestCase
         self::assertFalse($child->children[1]->hidden);
     }
 
+    public function testAssetsMayNameACollection(): void
+    {
+        $manifest = $this->parser->parse('<crm:manifest xmlns:crm="https://medienreaktor.de/ns/contentrepository-commands/manifest">
+            <crm:assets collection="Blog"><crm:asset id="a" href="a.png"/></crm:assets>
+        </crm:manifest>');
+
+        self::assertSame('Blog', $manifest->assetCollection);
+        self::assertNull($this->parser->parse($this->manifest('<Acme.Site:Content.Text text="x"/>'))->assetCollection);
+    }
+
     public function testCrmPruneIsReadOffANode(): void
     {
         $manifest = $this->parser->parse($this->manifest('<Acme.Site:Document.Page crm:id="blog" crm:prune="true" title="Blog"/>'));

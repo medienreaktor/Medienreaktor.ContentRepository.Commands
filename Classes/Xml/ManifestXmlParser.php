@@ -133,6 +133,7 @@ final class ManifestXmlParser
 
         $assets = [];
         $assetsLine = null;
+        $assetCollection = null;
         $site = null;
 
         foreach (self::elementChildrenOf($root) as $child) {
@@ -156,6 +157,7 @@ final class ManifestXmlParser
 
                     $assetsLine = $child->getLineNo();
                     $assets = $this->parseAssets($child);
+                    $assetCollection = $child->getAttribute('collection') === '' ? null : $child->getAttribute('collection');
                     break;
                 case 'site':
                     if ($site !== null) {
@@ -180,7 +182,7 @@ final class ManifestXmlParser
             throw new \RuntimeException('The manifest describes neither assets nor a site, so there is nothing to import.', 1787097627);
         }
 
-        return new ParsedManifest($assets, $site);
+        return new ParsedManifest($assets, $site, $assetCollection);
     }
 
     /**

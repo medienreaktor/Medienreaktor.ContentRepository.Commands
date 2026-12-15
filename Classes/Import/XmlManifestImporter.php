@@ -139,7 +139,7 @@ final class XmlManifestImporter
 
         // Assets first, and independently of any site: the media library is global, and a manifest
         // is allowed to seed it and nothing else.
-        $assets = $this->importAssets($manifest->assets, $baseDirectory, $onMessage, $report, $dryRun);
+        $assets = $this->importAssets($manifest->assets, $baseDirectory, $onMessage, $report, $dryRun, $manifest->assetCollection);
         $declaredAssetIds = [];
 
         foreach ($manifest->assets as $asset) {
@@ -221,9 +221,12 @@ final class XmlManifestImporter
      * @param array<int,ParsedAsset|ParsedExistingAsset> $declared
      * @return array<string,AssetInterface>
      */
-    private function importAssets(array $declared, string $baseDirectory, \Closure $onMessage, ImportReport $report, bool $dryRun): array
+    private function importAssets(array $declared, string $baseDirectory, \Closure $onMessage, ImportReport $report, bool $dryRun, ?string $collection = null): array
     {
         $assets = [];
+        // The ones this file imports (or would have, had they not been there): an asset it only
+        // names by identifier belongs to whoever put it in the media library.
+        $imported = [];
 
         foreach ($declared as $asset) {
             if ($asset instanceof ParsedExistingAsset) {
@@ -264,7 +267,13 @@ final class XmlManifestImporter
             }
 
             $assets[$asset->id] = $result['asset'];
+            $imported[] = $result['asset'];
             $result['reused'] ? $report->assetsReused++ : $report->assetsImported++;
+        }
+
+        if (!$dryRun && $collection !== null && $imported !== []) {
+            $added = $this->assetImporter->collect($imported, $collection);
+            $onMessage(sprintf('Asset collection "%s": %d added.', $collection, $added));
         }
 
         if (!$dryRun && $declared !== []) {

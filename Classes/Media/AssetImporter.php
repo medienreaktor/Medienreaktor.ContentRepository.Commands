@@ -8,7 +8,9 @@ use Neos\Flow\Annotations as Flow;
 use Neos\Flow\Persistence\PersistenceManagerInterface;
 use Neos\Flow\ResourceManagement\ResourceManager;
 use Neos\Media\Domain\Model\Asset;
+use Neos\Media\Domain\Model\AssetCollection;
 use Neos\Media\Domain\Model\AssetInterface;
+use Neos\Media\Domain\Repository\AssetCollectionRepository;
 use Neos\Media\Domain\Repository\AssetRepository;
 use Neos\Media\Domain\Strategy\AssetModelMappingStrategyInterface;
 
@@ -37,6 +39,7 @@ final class AssetImporter
         private readonly AssetRepository $assetRepository,
         private readonly AssetModelMappingStrategyInterface $assetModelMappingStrategy,
         private readonly PersistenceManagerInterface $persistenceManager,
+        private readonly AssetCollectionRepository $assetCollectionRepository,
     ) {
     }
 
@@ -119,6 +122,36 @@ final class AssetImporter
      * Each ./flow call is its own process, so an asset a later command references has to be stored
      * before that command starts.
      */
+    /**
+     * Puts assets into the media library collection of that title, created if there is none.
+     * Returns how many were not in it yet.
+     *
+     * @param array<AssetInterface> $assets
+     */
+    public function collect(array $assets, string $title): int
+    {
+        $query = $this->assetCollectionRepository->createQuery();
+        $collection = $query->matching($query->equals('title', $title))->execute()->getFirst();
+
+        if (!$collection instanceof AssetCollection) {
+            $collection = new AssetCollection($title);
+            $this->assetCollectionRepository->add($collection);
+        }
+
+        $added = 0;
+
+        foreach ($assets as $asset) {
+            // The collection holds Asset, the concrete class every importable asset extends.
+            if ($asset instanceof Asset && $collection->addAsset($asset)) {
+                $added++;
+            }
+        }
+
+        $this->assetCollectionRepository->update($collection);
+
+        return $added;
+    }
+
     public function persist(): void
     {
         $this->persistenceManager->persistAll();

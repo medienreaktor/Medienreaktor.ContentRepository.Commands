@@ -12,6 +12,7 @@ namespace Medienreaktor\ContentRepository\Commands\Xml;
  * seeds the media library and no content.
  *
  * $site is nullable for that reason, and singular because the importer handles one site.
+ * $assetCollection is the title of the media library collection the imported assets go into.
  *
  * @see ManifestXmlParser for the format
  */
@@ -23,6 +24,7 @@ final readonly class ParsedManifest
     public function __construct(
         public array $assets,
         public ?ParsedSite $site,
+        public ?string $assetCollection = null,
     ) {
     }
 }
