@@ -328,6 +328,16 @@ A document element inside a document is a child document. It is found by its `cr
 
 `crm:id` may sit on content too; content is rebuilt, so the id is free again by the time it is created.
 
+#### Hidden nodes
+
+`crm:hidden="true"` hides a node, as "hide" in the Neos UI does: in the file's dimension space point and its specializations, with everything beneath it. A seeded draft is the typical case — there in the backend, absent from the website until an editor shows it:
+
+```xml
+<Acme.Blog:Document.Article crm:id="post-3150" crm:hidden="true" title="Draft" uriPathSegment="draft"/>
+```
+
+It works like a property: a matched node the file does not mark hidden is shown again, so the next import undoes an editor's "show". Only the node's own tag counts; a node hidden because an ancestor is stays hidden.
+
 #### References
 
 `<crm:reference>` inside a node sets one reference, its targets separated by whitespace, in order. A target is a node aggregate id or the URL of a document:

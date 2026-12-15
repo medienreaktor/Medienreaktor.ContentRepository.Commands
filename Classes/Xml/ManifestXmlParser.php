@@ -349,6 +349,7 @@ final class ManifestXmlParser
         $nodeTypeName = self::nodeTypeNameOf($element);
         $tetheredName = null;
         $nodeAggregateId = null;
+        $hidden = false;
         $references = [];
         $referenceLines = [];
         $properties = [];
@@ -360,6 +361,14 @@ final class ManifestXmlParser
                 match ($attribute->localName) {
                     'name' => $tetheredName = $attribute->value,
                     'id' => $nodeAggregateId = $attribute->value,
+                    'hidden' => $hidden = match ($attribute->value) {
+                        'true' => true,
+                        'false' => false,
+                        default => throw new \RuntimeException(
+                            sprintf('Line %d: crm:hidden on <%s> is "%s"; it takes "true" or "false".', $element->getLineNo(), $element->nodeName, $attribute->value),
+                            1796500030
+                        ),
+                    },
                     default => throw new \RuntimeException(
                         sprintf('Line %d: <%s> does not take the manifest attribute "%s".', $element->getLineNo(), $element->nodeName, $attribute->localName),
                         1787097633
@@ -441,7 +450,7 @@ final class ManifestXmlParser
 
         self::requireNoLooseText($element);
 
-        return new ParsedNode($nodeTypeName, $tetheredName, $properties, $children, $element->getLineNo(), $nodeAggregateId, $references);
+        return new ParsedNode($nodeTypeName, $tetheredName, $properties, $children, $element->getLineNo(), $nodeAggregateId, $references, $hidden);
     }
 
     private static function requireNoElementChildren(\DOMElement $element): void

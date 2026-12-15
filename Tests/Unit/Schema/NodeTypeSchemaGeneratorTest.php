@@ -280,7 +280,7 @@ final class NodeTypeSchemaGeneratorTest extends TestCase
     {
         self::assertSame([], $this->validate($this->manifest(
             '<Acme.Site:Content.Teaser crm:id="teaser-1" number="01"/>
-             <Acme.Site:Document.Page.Homepage crm:id="child-page" title="Child">
+             <Acme.Site:Document.Page.Homepage crm:id="child-page" crm:hidden="true" title="Child">
                <Acme.Site:Content.Hero crm:id="hero-1"/>
              </Acme.Site:Document.Page.Homepage>'
         ))['documentErrors']);

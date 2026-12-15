@@ -21,6 +21,8 @@ final class ImportReport
     public int $referencesSet = 0;
     public int $sitesCreated = 0;
     public int $domainsAdded = 0;
+    public int $nodesHidden = 0;
+    public int $nodesShown = 0;
 
     /**
      * Things the file asked for that were skipped rather than done.

@@ -404,6 +404,10 @@ final class NodeTypeSchemaGenerator
         $idAttribute->setAttribute('ref', 'crm:id');
         $complexType->appendChild($idAttribute);
 
+        $hiddenAttribute = $document->createElementNS(self::XML_SCHEMA_NAMESPACE, 'xs:attribute');
+        $hiddenAttribute->setAttribute('ref', 'crm:hidden');
+        $complexType->appendChild($hiddenAttribute);
+
         $element->appendChild($complexType);
 
         return $element;

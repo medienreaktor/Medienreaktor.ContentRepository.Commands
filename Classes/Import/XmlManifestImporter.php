@@ -25,6 +25,9 @@ use Neos\ContentRepository\Core\Feature\NodeReferencing\Dto\NodeReferencesForNam
 use Neos\ContentRepository\Core\Feature\NodeReferencing\Dto\NodeReferencesToWrite;
 use Neos\ContentRepository\Core\Feature\NodeVariation\Command\CreateNodeVariant;
 use Neos\ContentRepository\Core\Feature\NodeRemoval\Command\RemoveNodeAggregate;
+use Neos\ContentRepository\Core\Feature\SubtreeTagging\Command\TagSubtree;
+use Neos\ContentRepository\Core\Feature\SubtreeTagging\Command\UntagSubtree;
+use Neos\ContentRepository\Core\Feature\SubtreeTagging\Dto\SubtreeTag;
 use Neos\ContentRepository\Core\NodeType\NodeType;
 use Neos\ContentRepository\Core\NodeType\NodeTypeName;
 use Neos\ContentRepository\Core\NodeType\TetheredNodeTypeDefinition;
@@ -70,6 +73,9 @@ use Neos\Neos\Domain\Model\Site;
  *   not into the dimension it falls back to. Content is removed for the file's dimension space point
  *   and its specializations, never for a peer or a generalization. So a general manifest followed by
  *   a special one (German, then English as German's specialization) leaves both intact.
+ * - **crm:hidden is part of what the file says.** A node marked hidden is disabled for the file's
+ *   dimension space point and its specializations, as the Neos UI's "hide" does; a matched node
+ *   the file does not mark is shown again.
  * - **References are set last**, once every node the file creates exists, so a node may point at
  *   one written further down.
  *
@@ -186,6 +192,7 @@ final class XmlManifestImporter
 
             $document = $this->occupy($document, $contentRepository, $subgraph, $workspace, $origin, $page->document->line, $report);
             $this->reconcileProperties($page->document, $document, $contentRepository, $workspace, $assets, $declaredAssetIds, $report);
+            $this->reconcileHidden($page->document, $document, $contentRepository, $workspace, $dimensionSpacePoint, $report);
             $this->pendingReferences[] = ['nodeAggregateId' => $document->aggregateId, 'parsed' => $page->document, 'matched' => true];
 
             $this->importChildren(
@@ -497,6 +504,7 @@ final class XmlManifestImporter
             );
         }
 
+        $this->reconcileHidden($parsed, $node, $contentRepository, $workspace, $dimensionSpacePoint, $report);
         $this->importChildren($parsed, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
     }
 
@@ -871,7 +879,9 @@ final class XmlManifestImporter
             $onMessage(sprintf('Document %s: %s, created', $nodeAggregateId->value, $parsed->nodeTypeName));
             $this->pendingReferences[] = ['nodeAggregateId' => $nodeAggregateId, 'parsed' => $parsed, 'matched' => false];
 
-            $this->importChildren($parsed, $this->readBack($nodeAggregateId, $parsed, $subgraph), $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+            $created = $this->readBack($nodeAggregateId, $parsed, $subgraph);
+            $this->reconcileHidden($parsed, $created, $contentRepository, $workspace, $dimensionSpacePoint, $report);
+            $this->importChildren($parsed, $created, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
 
             return;
         }
@@ -916,8 +926,51 @@ final class XmlManifestImporter
         $onMessage(sprintf('Document %s: %s', $nodeAggregateId->value, $parsed->nodeTypeName));
 
         $this->reconcileProperties($parsed, $node, $contentRepository, $workspace, $assets, $declaredAssetIds, $report);
+        $this->reconcileHidden($parsed, $node, $contentRepository, $workspace, $dimensionSpacePoint, $report);
         $this->pendingReferences[] = ['nodeAggregateId' => $nodeAggregateId, 'parsed' => $parsed, 'matched' => true];
         $this->importChildren($parsed, $node, $contentRepository, $subgraph, $workspace, $origin, $dimensionSpacePoint, $assets, $declaredAssetIds, $onMessage, $report);
+    }
+
+    /**
+     * Hides or shows a node as crm:hidden says, in the file's dimension space point and its
+     * specializations, which is what the Neos UI's "hide" reaches too.
+     *
+     * Only a tag the node carries itself counts: one it inherits from a hidden ancestor belongs to
+     * the ancestor, and untagging here could not remove it anyway.
+     */
+    private function reconcileHidden(
+        ParsedNode $parsed,
+        Node $node,
+        ContentRepository $contentRepository,
+        WorkspaceName $workspace,
+        DimensionSpacePoint $dimensionSpacePoint,
+        ImportReport $report,
+    ): void {
+        $disabled = SubtreeTag::disabled();
+
+        if ($node->tags->withoutInherited()->contain($disabled) === $parsed->hidden) {
+            return;
+        }
+
+        $strategy = NodeVariantSelectionStrategy::STRATEGY_ALL_SPECIALIZATIONS;
+
+        try {
+            $contentRepository->handle($parsed->hidden
+                ? TagSubtree::create($workspace, $node->aggregateId, $dimensionSpacePoint, $strategy, $disabled)
+                : UntagSubtree::create($workspace, $node->aggregateId, $dimensionSpacePoint, $strategy, $disabled));
+        } catch (\Exception $exception) {
+            throw new \RuntimeException(
+                sprintf('Line %d: <%s> could not be %s: %s', $parsed->line, $parsed->nodeTypeName, $parsed->hidden ? 'hidden' : 'shown', $exception->getMessage()),
+                1796500031,
+                $exception
+            );
+        }
+
+        if ($parsed->hidden) {
+            $report->nodesHidden++;
+        } else {
+            $report->nodesShown++;
+        }
     }
 
     /**

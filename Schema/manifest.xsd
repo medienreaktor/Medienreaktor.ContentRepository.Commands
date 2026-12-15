@@ -47,6 +47,16 @@
         </xs:annotation>
     </xs:attribute>
     <!--
+      Whether the node is disabled ("hidden" in the Neos UI) in the file's dimension space point and
+      its specializations. A matched node without it is shown again. Generated node type schemas
+      reference this.
+    -->
+    <xs:attribute name="hidden" type="xs:boolean">
+        <xs:annotation>
+            <xs:documentation>Hide the node: "true" or "false" (the default).</xs:documentation>
+        </xs:annotation>
+    </xs:attribute>
+    <!--
       A reference of the node it sits in, with its targets by node aggregate id. Applied once the
       whole tree exists, so a target may be written further down. An empty nodes list clears it.
       Generated node type schemas allow it in every node element.

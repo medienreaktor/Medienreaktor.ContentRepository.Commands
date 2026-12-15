@@ -349,6 +349,10 @@ final class CrCommandController extends CommandController
                 $this->outputMessage('<success>Created %d site(s), added %d domain(s).</success>', [$report->sitesCreated, $report->domainsAdded]);
             }
 
+            if ($report->nodesHidden > 0 || $report->nodesShown > 0) {
+                $this->outputMessage('<success>Hid %d node(s), showed %d.</success>', [$report->nodesHidden, $report->nodesShown]);
+            }
+
             $this->outputMessage(
                 '<success>Created %d node(s) and %d document(s) in %d page(s), reconciled %d matched node(s), created %d variant(s), set %d reference(s), removed %d, assets: %d imported, %d reused, %d referenced.</success>%s',
                 [

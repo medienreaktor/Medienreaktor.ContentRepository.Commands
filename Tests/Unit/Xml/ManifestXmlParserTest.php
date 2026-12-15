@@ -506,6 +506,31 @@ final class ManifestXmlParserTest extends TestCase
         self::assertSame('text-1', $child->children[0]->nodeAggregateId);
     }
 
+    public function testCrmHiddenIsReadOffANodeAndDefaultsToShown(): void
+    {
+        $manifest = $this->parser->parse($this->manifest(
+            '<Acme.Site:Document.Page crm:id="draft-1" crm:hidden="true" title="Draft">
+               <Acme.Site:Content.Text crm:hidden="false" text="Hi"/>
+               <Acme.Site:Content.Text text="Ho"/>
+             </Acme.Site:Document.Page>'
+        ));
+
+        $child = $manifest->site?->pages[0]->document->children[0];
+
+        self::assertNotNull($child);
+        self::assertTrue($child->hidden);
+        self::assertSame(['title' => 'Draft'], $child->properties);
+        self::assertFalse($child->children[0]->hidden);
+        self::assertFalse($child->children[1]->hidden);
+    }
+
+    public function testCrmHiddenTakesOnlyTrueOrFalse(): void
+    {
+        $this->expectExceptionCode(1796500030);
+
+        $this->parser->parse($this->manifest('<Acme.Site:Content.Text crm:hidden="yes" text="Hi"/>'));
+    }
+
     public function testAReferenceSetTwiceIsAnError(): void
     {
         $this->expectExceptionCode(1796400002);
