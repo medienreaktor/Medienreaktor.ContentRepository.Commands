@@ -150,7 +150,7 @@ final class RedirectWriter
                 $source = trim($redirect->from, '/');
                 $existing = $storage->getOneBySourceUriPathAndHost($source, $host, false);
 
-                if ($existing !== null && $existing->getTargetUriPath() === $target && $existing->getStatusCode() === $redirect->status) {
+                if ($existing !== null && self::sameTarget($existing->getTargetUriPath(), $target) && $existing->getStatusCode() === $redirect->status) {
                     $report->redirectsUnchanged++;
                     continue;
                 }
@@ -177,6 +177,12 @@ final class RedirectWriter
             $report->redirectsUnchanged,
             $report->redirectsSkipped
         ));
+    }
+
+    /** The redirect handler stores a relative target without the slashes at either end. */
+    private static function sameTarget(string $stored, string $target): bool
+    {
+        return str_contains($target, '://') ? $stored === $target : trim($stored, '/') === trim($target, '/');
     }
 
     /** Whether the site answers a path with one of its documents. */
